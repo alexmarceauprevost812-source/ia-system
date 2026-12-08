@@ -553,7 +553,19 @@ def run_lexos_command(argv: list[str]) -> str | None:
 # --- 5. Infos système en direct (barre du bureau ios-ia) ----------------------
 
 
+_GPU_CACHE: dict[str, float | None] = {"t": -1e9, "valeur": None}
+
+
 def _gpu_temperature() -> float | None:
+    """Lue au plus toutes les 30 secondes : nvidia-smi est un programme à lancer."""
+    if time.monotonic() - _GPU_CACHE["t"] < 30:
+        return _GPU_CACHE["valeur"]
+    _GPU_CACHE["t"] = time.monotonic()
+    _GPU_CACHE["valeur"] = _lire_gpu()
+    return _GPU_CACHE["valeur"]
+
+
+def _lire_gpu() -> float | None:
     nvidia_smi = shutil.which("nvidia-smi")
     if not nvidia_smi and Path("/usr/lib/wsl/lib/nvidia-smi").exists():
         nvidia_smi = "/usr/lib/wsl/lib/nvidia-smi"
