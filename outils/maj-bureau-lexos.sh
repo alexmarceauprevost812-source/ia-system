@@ -41,7 +41,7 @@ else
 	done
 	[[ -n "$GIT" ]] || die "le git de Windows est introuvable (Git for Windows)."
 	WINUSER="$(cmd.exe /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r' || true)"
-	[[ -n "$WINUSER" && "$WINUSER" != "%USERNAME%" ]] || WINUSER="Alexm"
+	[[ -n "$WINUSER" && "$WINUSER" != "%USERNAME%" ]] || die "nom d'utilisateur Windows introuvable."
 	CLONE="/mnt/c/Users/$WINUSER/lexos-bureau-source"
 	CLONE_WIN="C:\\Users\\$WINUSER\\lexos-bureau-source"
 	printf '%s»%s GitHub → Windows (seulement le dossier du bureau)\n' "$O" "$R"

@@ -97,7 +97,7 @@ def banner_source(prefs: dict) -> Path | None:
 
 
 def user_first_name(prefs: dict | None = None) -> str:
-    """Prénom affiché : « nom » dans interface.json, sinon le nom d'utilisateur (Ti-lex, Alexm…)."""
+    """Prénom affiché : « nom » dans interface.json, sinon le nom d'utilisateur du compte."""
 
     if prefs and isinstance(prefs.get("nom"), str) and prefs["nom"].strip():
         return prefs["nom"].strip()[:30]
