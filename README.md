@@ -183,7 +183,7 @@ Interface noire et orange
  Applications, fichiers et réglages système
 ```
 
-L’IA ne reçoit **aucune commande shell générale**. Chaque action possède un schéma, une liste d’arguments autorisés et une politique d’exécution.
+L’IA ne reçoit **aucune commande shell générale** : seul le mode magique (désactivé par défaut, réservé à Claude) permet de proposer une commande, que l’humain voit et signe en tapant « oui ». Chaque action possède un schéma, une liste d’arguments autorisés et une politique d’exécution.
 
 ## Documentation
 
