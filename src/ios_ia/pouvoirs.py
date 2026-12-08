@@ -469,7 +469,29 @@ def _brightness_fallback(level: str) -> str | None:
         ok, detail = _run([xrandr, "--output", name, "--brightness", value])
         if not ok:
             return f"xrandr a refusé : {detail}"
+    # Vérifier pour de vrai : un écran virtuel (WSL, machine virtuelle) ou une
+    # TV en HDMI accepte souvent la commande sans rien changer. Mieux vaut le
+    # dire franchement que d'annoncer un succès qui n'a pas eu lieu.
+    try:
+        verbose = subprocess.run([xrandr, "--verbose"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        verbose = ""
+    readings = [line.split(":", 1)[1].strip() for line in verbose.splitlines() if line.strip().startswith("Brightness:")]
+    if readings and not any(abs(float(r) - float(value)) < 0.02 for r in readings if _is_number(r)):
+        return (
+            "Ton écran n'a pas changé : dans le Portail (machine virtuelle) ou sur une TV en HDMI, "
+            "Linux ne peut pas régler la luminosité. Utilise la télécommande de ta TV ou les "
+            "réglages d'affichage de Windows."
+        )
     return None
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _capture_fallback() -> str | None:

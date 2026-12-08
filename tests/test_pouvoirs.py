@@ -299,7 +299,7 @@ class LinuxFallbackTests(unittest.TestCase):
 
         class Done:
             returncode = 0
-            stdout = "HDMI-1 connected primary 1920x1080+0+0\nDP-1 disconnected\n"
+            stdout = "HDMI-1 connected primary 1920x1080+0+0\nDP-1 disconnected\n\tBrightness: 0.50\n"
             stderr = ""
 
         def fake_run(argv, **kwargs):
@@ -311,6 +311,21 @@ class LinuxFallbackTests(unittest.TestCase):
             self.assertIsNone(pouvoirs.run_lexos_command(["lexos-brightness", "50"]))
         self.assertIn(["/usr/bin/xrandr", "--output", "HDMI-1", "--brightness", "0.50"], calls)
         self.assertFalse(any("DP-1" in call for call in calls))
+
+    def test_brightness_that_does_not_change_is_reported_honestly(self):
+        from unittest import mock
+        from ios_ia import pouvoirs
+
+        class Done:
+            returncode = 0
+            stdout = "screen connected 1920x1080+0+0\n\tBrightness: 1.0\n"
+            stderr = ""
+
+        which = lambda name: "/usr/bin/xrandr" if name == "xrandr" else None
+        with mock.patch.object(pouvoirs.shutil, "which", which), \
+             mock.patch.object(pouvoirs.subprocess, "run", lambda argv, **k: Done()):
+            error = pouvoirs.run_lexos_command(["lexos-brightness", "50"])
+        self.assertIn("n'a pas changé", error)
 
     def test_capture_uses_xfce_tool_without_lexos(self):
         from unittest import mock
