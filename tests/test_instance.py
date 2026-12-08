@@ -27,3 +27,29 @@ class InstanceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowsChannelTests(unittest.TestCase):
+    def test_tcp_channel_with_secret(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp}), \
+             mock.patch.object(instance, "_use_tcp", lambda: True):
+            received = []
+            self.assertFalse(instance.send_question(instance.OPEN))
+            self.assertTrue(instance.listen(received.append))
+            self.assertFalse(instance.listen(received.append))      # pas de 2e pastille
+            self.assertTrue(instance.send_question(instance.OPEN))
+            for _ in range(50):
+                if instance.OPEN in received:
+                    break
+                time.sleep(0.02)
+            self.assertIn(instance.OPEN, received)
+            # Sans le bon secret, rien n'est accepté.
+            import json, socket
+            port = json.loads((Path(tmp) / "ios-ia" / "ilot.port").read_text())["port"]
+            with socket.create_connection(("127.0.0.1", port)) as c:
+                c.sendall(json.dumps({"secret": "faux", "question": "mode jeu"}).encode())
+            time.sleep(0.2)
+            self.assertNotIn("mode jeu", received)

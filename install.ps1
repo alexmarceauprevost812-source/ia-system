@@ -41,6 +41,7 @@ $App     = Join-Path $Base "app"
 $Venv    = Join-Path $Base "env"
 $Bin     = Join-Path $Base "bin"
 $Menu    = Join-Path ([Environment]::GetFolderPath("Programs")) "ios-ia.lnk"
+$MenuIlot = Join-Path ([Environment]::GetFolderPath("Programs")) "ios-ia (ilot).lnk"
 $Demarre = Join-Path ([Environment]::GetFolderPath("Startup")) "ios-ia (ilot).lnk"
 
 function Titre($t) { Write-Host "`n» $t" -ForegroundColor DarkYellow }
@@ -58,7 +59,7 @@ if ($Desinstaller) {
     if ($ok -notmatch '^(o|oui|y|yes)$') { Info "Rien n'a été changé."; return }
     Get-Process pythonw, python -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -like "$Venv*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-    foreach ($f in @($Menu, $Demarre)) { if (Test-Path $f) { Remove-Item $f -Force } }
+    foreach ($f in @($Menu, $MenuIlot, $Demarre)) { if (Test-Path $f) { Remove-Item $f -Force } }
     $chemin = [Environment]::GetEnvironmentVariable("Path", "User")
     if ($chemin) {
         $nouveau = ($chemin -split ';' | Where-Object { $_ -and ($_ -ne $Bin) }) -join ';'
@@ -150,12 +151,13 @@ Ok "ios-ia installé dans $Base"
 Titre "Raccourcis"
 $Icone = Join-Path $App "src\ios_ia\icones\ios-ia.ico"
 $Shell = New-Object -ComObject WScript.Shell
-function Raccourci($fichier, $arguments, $description) {
+function Raccourci($fichier, $arguments, $description, $touche = "") {
     $l = $Shell.CreateShortcut($fichier)
     $l.TargetPath = $Pyw
     $l.Arguments = $arguments
     $l.WorkingDirectory = $env:USERPROFILE
     $l.Description = $description
+    if ($touche) { $l.Hotkey = $touche }
     if (Test-Path $Icone) { $l.IconLocation = $Icone }
     $l.Save()
 }
@@ -165,7 +167,13 @@ Ok "ios-ia est dans le menu Démarrer"
 if (-not $SansIlot) {
     Raccourci $Demarre "-m ios_ia.gui --provider hybride --execute --ilot" "L'îlot ios-ia, en haut au centre"
     Ok "L'îlot ios-ia s'ouvrira au démarrage de Windows"
-} elseif (Test-Path $Demarre) { Remove-Item $Demarre -Force }
+    # Ctrl+Alt+I, n'importe où : ouvre la pastille, prête pour écrire (une seule
+    # pastille : la 2e passe la main à la première).
+    Raccourci $MenuIlot "-m ios_ia.gui --provider hybride --execute --ilot" "Ouvrir la pastille ios-ia (Ctrl+Alt+I)" "CTRL+ALT+I"
+    Ok "Ctrl+Alt+I ouvre la pastille ios-ia (et « ios-ia (îlot) » est dans le menu Démarrer)"
+} else {
+    foreach ($f in @($Demarre, $MenuIlot)) { if (Test-Path $f) { Remove-Item $f -Force } }
+}
 
 New-Item -ItemType Directory -Force -Path $Bin | Out-Null
 Set-Content -Encoding ASCII (Join-Path $Bin "ios-ia.cmd") "@`"%LOCALAPPDATA%\ios-ia\env\Scripts\ios-ia.exe`" --provider hybride %*"
@@ -194,7 +202,7 @@ if (-not $SansIlot) {
 }
 Write-Host ""
 Write-Host "  ios-ia est prêt." -ForegroundColor Green
-Info "• Clique la pastille « ios-ia » en haut de l'écran, ou ouvre ios-ia dans le menu Démarrer."
+Info "• Ctrl+Alt+I ouvre la pastille ios-ia, n'importe où. Ou ouvre ios-ia dans le menu Démarrer."
 Info "• Mettre à jour : ios-ia-maj   ·   Tout enlever : ios-ia-maj -Desinstaller"
 Write-Host ""
 

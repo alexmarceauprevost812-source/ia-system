@@ -1214,9 +1214,12 @@ class IosIAGui:
             elif item[0] == "remote_question":
                 if getattr(self, "island", None) is not None:
                     self.island.expand()
+                    self.island.window.lift()
+                    self.island.window.focus_force()
+                    self.island.entry.focus_force()
                 else:
                     self.bring_to_front()
-                if item[1]:
+                if item[1] and item[1] != instance.OPEN:
                     if self.pending:
                         self.append_message("system", "Je finis ma réponse, puis repose-moi ta question.")
                     else:
@@ -2321,6 +2324,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.question is not None and instance.send_question(args.question):
         return 0
+    if getattr(args, "ilot", False) and instance.send_question(instance.OPEN):
+        return 0          # la pastille roule déjà : Ctrl+Alt+I l'ouvre, sans en faire une 2e
     if args.request:
         parser.error("ios-ia-gui ne prend pas de demande positionnelle.")
     try:
