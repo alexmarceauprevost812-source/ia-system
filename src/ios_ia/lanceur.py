@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import configparser
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -186,3 +187,115 @@ def open_ios_ia_terminal() -> str | None:
             except OSError:
                 continue
     return "Aucun terminal trouvé sur ce système."
+
+
+# --- Applications ouvertes (les ronds d'OnionNav à gauche du bureau) ----------
+
+SKIP_CLASSES = {"ios-ia", "xfdesktop", "xfce4-panel", "plank", "conky", "desktop_window", "lexosdock",
+                "tk", "wrapper-2.0", "xfce4-notifyd"}
+
+
+def _run(argv: list[str]) -> str:
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def open_windows() -> list[dict]:
+    """Fenêtres ouvertes : [{id, title, cls}]. Linux X11 (wmctrl ou xprop) ou Windows."""
+
+    if os.name == "nt":
+        return _windows_open_windows()
+    found = []
+    if shutil.which("wmctrl"):
+        for line in _run(["wmctrl", "-lx"]).splitlines():
+            parts = line.split(None, 4)
+            if len(parts) >= 4 and parts[1] != "-1":
+                cls = parts[2].split(".")[-1]
+                found.append({"id": parts[0], "title": parts[4] if len(parts) > 4 else cls, "cls": cls})
+    elif shutil.which("xprop"):
+        listing = _run(["xprop", "-root", "_NET_CLIENT_LIST"])
+        for window in re.findall(r"0x[0-9a-fA-F]+", listing.partition("#")[2]):
+            props = _run(["xprop", "-id", window, "WM_CLASS", "_NET_WM_NAME", "_NET_WM_WINDOW_TYPE"])
+            if "_NET_WM_WINDOW_TYPE_NORMAL" not in props and "_NET_WM_WINDOW_TYPE" in props:
+                continue
+            classes = re.findall(r'"([^"]*)"', props.split("WM_CLASS", 1)[-1].split("\n", 1)[0])
+            title = re.search(r'_NET_WM_NAME\(UTF8_STRING\) = "(.*)"', props)
+            cls = classes[-1] if classes else "?"
+            found.append({"id": window, "title": title.group(1) if title else cls, "cls": cls})
+    return [w for w in found if w["cls"].lower() not in SKIP_CLASSES]
+
+
+def activate_window(window_id) -> str | None:
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+            user32.ShowWindow(int(window_id), 9)  # SW_RESTORE
+            user32.SetForegroundWindow(int(window_id))
+            return None
+        except (OSError, ValueError, AttributeError) as exc:
+            return f"Impossible d'afficher la fenêtre : {exc}"
+    for argv in (["wmctrl", "-ia", str(window_id)], ["xdotool", "windowactivate", str(window_id)]):
+        if shutil.which(argv[0]):
+            try:
+                subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return None
+            except OSError:
+                continue
+    return "Installe wmctrl pour passer d'une application à l'autre (sudo apt install wmctrl)."
+
+
+def _windows_open_windows() -> list[dict]:
+    try:
+        import ctypes
+        from ctypes import wintypes
+    except ImportError:
+        return []
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    found: list[dict] = []
+    skip_titles = {"Program Manager", "Paramètres", "Settings", "Microsoft Text Input Application"}
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def callback(hwnd, _):
+        if user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):  # GW_OWNER
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length:
+                buffer = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buffer, length + 1)
+                title = buffer.value
+                if title and title not in skip_titles and "ios-ia" not in title.lower():
+                    found.append({"id": int(hwnd), "title": title, "cls": title.split(" - ")[-1]})
+        return True
+
+    user32.EnumWindows(callback, 0)
+    return found[:30]
+
+
+def app_for_window(window: dict, apps: list | None = None):
+    """Retrouve l'application installée d'une fenêtre (pour son icône)."""
+
+    cls = window.get("cls", "").lower()
+    for app in apps if apps is not None else list_apps():
+        if app.ident.lower() == cls or app.name.lower() == cls or app.ident.lower().startswith(cls):
+            return app
+    return None
+
+
+STORE_IDS = ("lexos-logitheque", "org.gnome.Software", "gnome-software", "snap-store_snap-store",
+             "snap-store", "io.github.flattool.Warehouse", "org.kde.discover", "mintinstall")
+
+
+def store_app(apps: list | None = None):
+    """La logithèque installée (LexOS, Ubuntu, GNOME, KDE…) pour télécharger des applications."""
+
+    apps = apps if apps is not None else list_apps()
+    for ident in STORE_IDS:
+        app = find_app(ident, apps)
+        if app:
+            return app
+    if os.name == "nt":
+        return App("ms-windows-store:", "Microsoft Store", "ms-windows-store:", "")
+    return None

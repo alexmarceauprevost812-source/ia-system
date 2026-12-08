@@ -21,7 +21,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from . import agenda, espace, lanceur, pouvoirs
+from . import agenda, espace, gui_docks, lanceur, pouvoirs
 from .agent import Agent
 from .apparence import (
     BUILTIN_WALLPAPERS,
@@ -338,6 +338,8 @@ class IosIAGui:
         self.journal = None
         self.chat_open = False
         self.attached: list[dict] = []
+        self.open_windows: list[dict] = []
+        self.edge = self.fav = None
         self.stats_text = "Mesure du système…"
         threading.Thread(target=self._stats_worker, daemon=True).start()
         self.root.title("ios-ia — Bureau IA")
@@ -439,6 +441,10 @@ class IosIAGui:
         # Dock
         self.dock = tk.Frame(self.desk, bg=pill)
         self._fill_dock()
+        self.edge = self.fav = None
+        if self._edge_style():
+            self.edge = gui_docks.EdgeDock(self.desk, self.root)
+            self.fav = gui_docks.FavDock(self.desk, self.root)
 
         self.desk.bind("<Configure>", lambda e: self._draw_desktop())
         self.input.focus_set()
@@ -462,7 +468,118 @@ class IosIAGui:
             except Exception:  # noqa: BLE001 - psutil absent : on n'affiche rien
                 text = ""
             self.ui_queue.put(("stats", text))
-            time.sleep(5)
+            if self.mode == "bureau":
+                try:
+                    self.ui_queue.put(("windows", lanceur.open_windows()))
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(4)
+
+    def _edge_style(self) -> bool:
+        return gui_docks.Image is not None and self.prefs.get("dock_style", "bords") == "bords"
+
+    def _pins(self) -> list:
+        pins = self.prefs.get("dock")
+        return pins if isinstance(pins, list) else lanceur.default_pins()
+
+    def _app_picture(self, app, size: int = 58):
+        picture = None
+        path = lanceur.icon_path(app.icon) if app else None
+        if path:
+            try:
+                picture = gui_docks.Image.open(path)
+            except OSError:
+                picture = None
+        if picture is None:
+            return None
+        return gui_docks.tint(picture, self.prefs.get("icones_couleur", "originale"))
+
+    def _place_edge(self, width: int, height: int) -> None:
+        """À droite : les applications ouvertes, dans le dock de LexOS Gamer (roulette pour défiler)."""
+        apps = lanceur.list_apps()
+        entries = []
+        for window in self.open_windows:
+            app = lanceur.app_for_window(window, apps)
+            name = app.name if app else window["cls"] or "?"
+            picture = self._app_picture(app) or gui_docks.letter_tile(name[:1].upper(), 58)
+            entries.append((name, picture, lambda w=window: self._activate(w), None))
+        if not entries:
+            entries.append(("Rien d'ouvert", gui_docks.letter_tile("·", 58), self.show_app_grid, None))
+        self.edge.place(entries, width, 70, height - 20, icon=56, gap=12,
+                        title=f"OUVERTES · {len(self.open_windows)}")
+
+    def ios_menu(self) -> None:
+        menu = self._menu()
+        menu.add_cascade(label="Mon espace", menu=self._espace_submenu(menu))
+        menu.add_cascade(label="Connexions", menu=self._connexions_submenu(menu))
+        powers = self._menu()
+        for label, action, arguments in QUICK_ACTIONS:
+            powers.add_command(label=label, command=lambda a=action, g=arguments: self.run_action(a, g))
+        menu.add_cascade(label="Pouvoirs", menu=powers)
+        menu.add_separator()
+        menu.add_command(label="Thème…", command=self.theme_menu)
+        menu.add_command(label="Fond d'écran…", command=self.wallpaper_menu)
+        colors = self._menu()
+        for name in gui_docks.ICON_COLORS:
+            colors.add_command(label=name.capitalize(), command=lambda n=name: self._set_icon_color(n))
+        menu.add_cascade(label="Couleur des icônes", menu=colors)
+        menu.add_command(label="Épingler une application…", command=self.add_app_menu)
+        self._popup(menu)
+
+    def _set_icon_color(self, name: str) -> None:
+        self.prefs["icones_couleur"] = name
+        save_interface_prefs(self.prefs)
+        if self.fav is not None:
+            self.fav.photos.clear()
+        self._draw_desktop()
+
+    def _open_store(self) -> None:
+        app = lanceur.store_app()
+        if app:
+            self._launch(app)
+
+    def show_app_grid(self) -> None:
+        AppGrid(self)
+
+    def _place_fav(self) -> None:
+        """À gauche : tes favoris, dans les ronds d'OnionNav (roulette pour défiler)."""
+        try:
+            height = self.desk.winfo_height()
+        except tk.TclError:
+            return
+        apps = lanceur.list_apps()
+        entries = []
+        for ident in self._pins():
+            app = lanceur.find_app(ident, apps)
+            if not app:
+                continue
+            options = {}
+            picture = self._app_picture(app)
+            if picture is not None:
+                options["image"] = picture
+            entries.append((app.name, app.name[:1].upper(), lambda a=app: self._launch(a), options))
+        for name, glyph, command, filled in (
+                ("Terminal ia", ">_", self._terminal, True), ("Agenda", str(datetime.now().day), self.show_agenda, False),
+                ("Applications", "⋮⋮⋮", self.show_app_grid, False), ("ios-ia : espace, connexions, pouvoirs…", "✦",
+                                                                   self.ios_menu, False)):
+            entries.append((name, glyph, command, {"filled": filled}))
+        store = lanceur.store_app(apps)
+        if store:
+            entries.append(("Logithèque (télécharger des applications)", "⬇", self._open_store, {}))
+        entries.append(("Épingler une application", "+", self.add_app_menu, {"dashed": True}))
+        self.fav.place(entries, 0, max(300, height // 2), title="FAVORIS")
+
+    def _activate(self, window: dict) -> None:
+        error = lanceur.activate_window(window["id"])
+        if error:
+            self.append_message("error", error)
+
+    def launch_menu(self) -> None:
+        menu = self._menu()
+        menu.add_command(label="Ouvrir une application", state="disabled")
+        for app in lanceur.list_apps()[:60]:
+            menu.add_command(label=f"   {app.name}", command=lambda a=app: self._launch(a))
+        self._popup(menu)
 
     def _fill_dock(self) -> None:
         for child in self.dock.winfo_children():
@@ -596,7 +713,7 @@ class IosIAGui:
         self._bind_agenda(canvas)
 
         bottom_bar = self.prefs.get("barre_position", "haut") == "bas"
-        dock_h = 86
+        dock_h = 0 if self.edge is not None else 86
         bar_w = min(820, width - 760) if width > 1500 else min(720, width - 80)
         bar_h = 58
         bar_y = height - dock_h - bar_h - 40 if bottom_bar else 22
@@ -639,6 +756,16 @@ class IosIAGui:
                                    tags=("deco", "reopen"))
                 canvas.tag_bind("reopen", "<Button-1>", lambda e: self.set_chat(True))
 
+        if self.edge is not None:
+            if canvas.find_withtag("dock"):
+                canvas.itemconfigure("dock", state="hidden")
+            self._place_edge(width, height)
+            self._place_fav()
+            for tag in ("top_bar", "corner", "center"):
+                canvas.tag_raise(tag)
+            canvas.tag_raise("edgedock")
+            canvas.tag_raise("favdock")
+            return
         self.dock.update_idletasks()
         dock_w = self.dock.winfo_reqwidth() + 40
         dock_x = (width - dock_w) // 2
@@ -977,6 +1104,14 @@ class IosIAGui:
                 break
             if item[0] == "result":
                 self._finish(item[1], item[2])
+            elif item[0] == "windows":
+                if item[1] != self.open_windows:
+                    self.open_windows = item[1]
+                    if self.edge is not None:
+                        try:
+                            self._place_edge(self.desk.winfo_width(), self.desk.winfo_height())
+                        except tk.TclError:
+                            pass
             elif item[0] == "stats":
                 self.stats_text = item[1]
                 for canvas in (getattr(self, "desk", None), getattr(self, "hero", None)):
@@ -1322,6 +1457,18 @@ class IosIAGui:
                            activebackground=COLORS["surface"], activeforeground=COLORS["accent_light"],
                            font=(FONT, 10)).pack(side="left", padx=(0, 16))
 
+        tk.Label(window, text="Dock du bureau", bg=COLORS["surface"], fg=COLORS["text"],
+                 font=(FONT, 11, "bold")).pack(anchor="w")
+        dock_style = tk.StringVar(value=self.prefs.get("dock_style", "bords"))
+        dock_row = tk.Frame(window, bg=COLORS["surface"])
+        dock_row.pack(anchor="w", pady=(4, 14))
+        for value, label in (("bords", "Favoris à gauche + apps ouvertes à droite"), ("bas", "En bas")):
+            tk.Radiobutton(dock_row, text=label, value=value, variable=dock_style, bg=COLORS["surface"],
+                           fg=COLORS["text"], selectcolor=COLORS["surface_alt"],
+                           activebackground=COLORS["surface"], activeforeground=COLORS["accent_light"],
+                           font=(FONT, 10)).pack(side="left", padx=(0, 16))
+        self._dock_style_var = dock_style
+
         tk.Label(window, text="Barre ios-ia", bg=COLORS["surface"], fg=COLORS["text"],
                  font=(FONT, 11, "bold")).pack(anchor="w")
         position = tk.StringVar(value=self.prefs.get("barre_position", "haut"))
@@ -1345,8 +1492,12 @@ class IosIAGui:
             self.prefs["nom"] = name.get().strip()[:30]
             save_interface_prefs(self.prefs)
             new_mode = mode.get()
+            old_style = self.prefs.get("dock_style", "bords")
+            self.prefs["dock_style"] = self._dock_style_var.get()
+            save_interface_prefs(self.prefs)
             window.destroy()
-            if new_mode != self.mode:
+            if new_mode != self.mode or (self.mode == "bureau" and old_style != self.prefs["dock_style"]):
+                self.mode = new_mode
                 self.switch_mode(new_mode)
             else:
                 self._redraw()
@@ -1366,6 +1517,71 @@ class IosIAGui:
             self.agent.close()
         finally:
             self.root.destroy()
+
+
+class AppGrid:
+    """Toutes les applications, comme « Afficher les applications » d'Ubuntu : recherche + grille."""
+
+    COLUMNS = 7
+
+    def __init__(self, app) -> None:
+        self.app = app
+        desk = app.desk
+        self.frame = tk.Frame(desk, bg="#070605")
+        self.frame.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.frame.bind("<Escape>", lambda e: self.close())
+        top = tk.Frame(self.frame, bg="#070605")
+        top.pack(fill="x", pady=(40, 20))
+        self.search = tk.Entry(top, bg="#0B0806", fg=COLORS["accent_light"], insertbackground=COLORS["accent"],
+                               relief="flat", font=(FONT, 15), justify="center", width=36,
+                               highlightthickness=2, highlightbackground=COLORS["accent"],
+                               highlightcolor=COLORS["accent"])
+        self.search.pack(ipady=8)
+        self.search.bind("<KeyRelease>", lambda e: self.fill())
+        self.search.bind("<Escape>", lambda e: self.close())
+        app._button(top, "✕ Fermer", self.close).pack(pady=(10, 0))
+        tk.Label(self.frame, text="Clic : ouvrir · clic droit : épingler au dock", bg="#070605",
+                 fg=COLORS["muted"], font=(FONT, 9)).pack()
+        self.canvas = tk.Canvas(self.frame, bg="#070605", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True, padx=60, pady=20)
+        self.canvas.bind("<MouseWheel>", lambda e: self.canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+        self.canvas.bind("<Button-4>", lambda e: self.canvas.yview_scroll(-1, "units"))
+        self.canvas.bind("<Button-5>", lambda e: self.canvas.yview_scroll(1, "units"))
+        self.photos: list = []
+        self.apps = lanceur.list_apps()
+        self.frame.after(50, self.fill)
+        self.search.focus_set()
+
+    def fill(self) -> None:
+        canvas = self.canvas
+        canvas.delete("all")
+        self.photos = []
+        query = self.search.get().strip().lower()
+        apps = [a for a in self.apps if query in a.name.lower()] if query else self.apps
+        width = max(canvas.winfo_width(), 700)
+        cell_w, cell_h = width // self.COLUMNS, 132
+        for index, item in enumerate(apps):
+            row, column = divmod(index, self.COLUMNS)
+            x, y = column * cell_w + cell_w // 2, row * cell_h + 50
+            picture = self.app._app_picture(item, 72) or gui_docks.letter_tile(item.name[:1].upper(), 72)
+            photo = ImageTk.PhotoImage(picture.convert("RGBA").resize((72, 72)))
+            self.photos.append(photo)
+            tag = f"app-{index}"
+            canvas.create_image(x, y, image=photo, tags=tag)
+            canvas.create_text(x, y + 52, text=item.name[:22], fill=COLORS["text"], font=(FONT, 10),
+                               width=cell_w - 10, tags=tag)
+            canvas.tag_bind(tag, "<Button-1>", lambda e, a=item: (self.app._launch(a), self.close()))
+            canvas.tag_bind(tag, "<Button-3>", lambda e, a=item: self.app._pin(a))
+            canvas.tag_bind(tag, "<Enter>", lambda e: canvas.configure(cursor="hand2"))
+            canvas.tag_bind(tag, "<Leave>", lambda e: canvas.configure(cursor=""))
+        if not apps:
+            canvas.create_text(width // 2, 60, text="Aucune application trouvée.", fill=COLORS["muted"],
+                               font=(FONT, 12))
+        rows = (len(apps) + self.COLUMNS - 1) // self.COLUMNS
+        canvas.configure(scrollregion=(0, 0, width, rows * cell_h + 40))
+
+    def close(self) -> None:
+        self.frame.destroy()
 
 
 class AgendaWindow:
