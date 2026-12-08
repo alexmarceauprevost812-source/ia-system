@@ -1,0 +1,60 @@
+name: Version Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    name: Fabriquer les .exe Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Installer ios-ia et PyInstaller
+        run: python -m pip install . pyinstaller pytest
+      - name: Vérifier avant de fabriquer
+        run: python -m pytest -q
+      - name: Fabriquer ios-ia.exe (terminal IA)
+        run: >
+          pyinstaller --onefile --console --name ios-ia
+          --add-data "src/ios_ia/fonds;ios_ia/fonds"
+          packaging/ios_ia_terminal.py
+      - name: Fabriquer ios-ia-bureau.exe (interface graphique)
+        run: >
+          pyinstaller --onefile --windowed --name ios-ia-bureau
+          --add-data "src/ios_ia/fonds;ios_ia/fonds"
+          packaging/ios_ia_bureau.py
+      - name: Fabriquer ios-ia-banc.exe (banc d'attaques)
+        run: >
+          pyinstaller --onefile --console --name ios-ia-banc
+          packaging/ios_ia_banc.py
+      - name: Essai rapide du .exe
+        run: |
+          dist\ios-ia.exe --version
+          dist\ios-ia.exe --provider regles "Affiche les paramètres"
+          dist\ios-ia-banc.exe --provider regles
+      - name: Préparer le zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ios-ia-windows | Out-Null
+          Copy-Item dist\*.exe ios-ia-windows\
+          Copy-Item README.md, LICENSE ios-ia-windows\
+          Compress-Archive -Path ios-ia-windows\* -DestinationPath ios-ia-windows.zip
+      - name: Téléverser le zip (onglet Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ia-windows
+          path: ios-ia-windows.zip
+      - name: Publier la version (seulement pour une étiquette v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create ${{ github.ref_name }} ios-ia-windows.zip --title "ios-ia ${{ github.ref_name }}" --notes "Version Windows : ios-ia.exe (terminal), ios-ia-bureau.exe (interface graphique), ios-ia-banc.exe (banc d'attaques). Claude Code et Ollama s'installent séparément."

@@ -143,6 +143,22 @@ def apply_wallpaper(image: Path) -> str | None:
     arguments fixes, et un chemin déjà validé par le courtier.
     """
 
+    # Un fond intégré peut vivre dans un dossier temporaire (version .exe) :
+    # on le copie d'abord dans le dossier de configuration pour qu'il reste.
+    try:
+        image.resolve().relative_to(FONDS_DIR.resolve())
+    except ValueError:
+        pass
+    else:
+        try:
+            target_dir = default_config_dir() / "fonds"
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / image.name
+            shutil.copyfile(image, target)
+            image = target
+        except OSError as exc:
+            return f"Impossible de copier le fond intégré : {exc}"
+
     if os.name == "nt":
         try:
             import ctypes

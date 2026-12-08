@@ -35,6 +35,18 @@ Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose 
 - Commandes simples hors ligne comme solution de secours.
 - Tests automatisés sans dépendance externe.
 
+## Télécharger pour Windows (sans Python)
+
+GitHub fabrique automatiquement trois programmes Windows à chaque mise à jour de `main` :
+
+- `ios-ia.exe` : le terminal IA ;
+- `ios-ia-bureau.exe` : l’interface graphique (cerveau hybride par défaut) ;
+- `ios-ia-banc.exe` : le banc d’attaques en français.
+
+Pour les obtenir : onglet **Actions** du dépôt → **Version Windows** → la dernière exécution réussie → **ios-ia-windows** (zip). Les versions officielles (étiquettes `v*`) apparaissent aussi dans **Releases**.
+
+Claude Code et Ollama s’installent séparément ; sans eux, ios-ia fonctionne avec les règles hors ligne.
+
 ## Démarrage rapide
 
 Prérequis : Python 3.11 ou plus récent, Git et [Ollama](https://ollama.com/).
