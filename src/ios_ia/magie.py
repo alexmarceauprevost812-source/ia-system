@@ -41,7 +41,11 @@ READ_ONLY = {
     "get-netadapter", "get-netipaddress", "test-connection", "get-date", "get-item", "select-string",
     "measure-object", "get-psdrive", "get-ciminstance", "get-wmiobject", "ipconfig", "systeminfo", "tasklist",
     "where.exe", "where", "hostname.exe", "format-table", "format-list", "select-object", "sort-object",
-    "where-object",
+    "where-object", "group-object", "foreach-object", "write-output", "write-host", "out-string", "get-itemproperty",
+    "get-childitem", "get-location", "get-command", "get-help", "get-hotfix", "get-physicaldisk", "get-counter",
+    "get-netconnectionprofile", "get-winevent", "get-eventlog", "test-path", "resolve-path", "split-path",
+    "join-path", "convertto-json", "convertfrom-json", "convertto-csv", "get-filehash", "get-uptime",
+    "get-timezone", "get-culture", "get-host", "get-appxpackage", "get-package",
 }
 # Sous-commandes qui MODIFIENT, même pour un programme surtout « lecture ».
 WRITING_SUBCOMMANDS = {
@@ -109,6 +113,15 @@ def signature_word(color: str) -> str:
     return "OUI" if color == RED else "oui"
 
 
+# Verbes PowerShell : toute commande « Verbe-Nom » est vérifiée, même cachée dans un { bloc }.
+_PS_VERBS = ("get|set|new|remove|start|stop|restart|invoke|add|clear|copy|move|rename|out|export|import|select|"
+             "sort|where|measure|format|test|write|install|uninstall|enable|disable|update|register|unregister|"
+             "send|connect|disconnect|mount|dismount|suspend|resume|wait|group|foreach|convertto|convertfrom|"
+             "resolve|split|join|push|pop|enter|exit|grant|revoke|lock|unlock|backup|restore|reset|save|show|"
+             "hide|edit|expand|compress|publish|request|block|unblock|protect|unprotect|use|debug|trace|read")
+_PS_COMMAND = re.compile(rf"(?<![\w$.-])((?:{_PS_VERBS})-[a-z]+)(?![\w-])")
+
+
 def _programs(command: str) -> list[list[str]]:
     """Les programmes appelés, morceau par morceau (| ; && ||)."""
     parts = re.split(r"\|\||&&|[|;\n]", command)
@@ -117,9 +130,17 @@ def _programs(command: str) -> list[list[str]]:
         words = part.strip().split()
         while words and re.fullmatch(r"\w+=\S*", words[0]):   # VAR=valeur cmd
             words = words[1:]
-        if words:
-            words[0] = os.path.basename(words[0]).lower()
-            found.append(words)
+        if not words:
+            continue
+        first = words[0]
+        # Suite d'un bloc PowerShell (« -Recurse … », « e={… », « $_ … », « @{n=… ») : ce n'est
+        # pas un programme. Les commandes Verbe-Nom cachées dedans sont vérifiées à part.
+        if first.startswith(("-", "@", "$", "[", "(", "{", "}", ")")) or "=" in first:
+            continue
+        words[0] = os.path.basename(first).lower()
+        found.append(words)
+    for name in _PS_COMMAND.findall(command.lower()):
+        found.append([name])
     return found
 
 

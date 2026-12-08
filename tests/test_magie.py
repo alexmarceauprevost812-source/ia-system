@@ -17,14 +17,20 @@ class ClassifyTests(unittest.TestCase):
     def test_green(self):
         for cmd in ["ls -la ~", "df -h", "free -m", "uname -a", "ps aux | sort -k4 | tail -5",
                     "nvidia-smi", "du -sh ~/Téléchargements", "systemctl status ollama",
-                    "git log --oneline | head", "Get-Process | Sort-Object CPU | Select-Object -First 5"]:
+                    "git log --oneline | head", "Get-Process | Sort-Object CPU | Select-Object -First 5",
+                    "Get-ChildItem \"$HOME\\Downloads\" -Directory | Select-Object Name, @{n='TailleMo';e={[math]::Round("
+                    "(Get-ChildItem -LiteralPath $_.FullName -Recurse -File -ErrorAction SilentlyContinue | "
+                    "Measure-Object Length -Sum).Sum / 1MB, 1)}} | Sort-Object TailleMo -Descending | Select-Object -First 5"]:
             self.assertEqual(magie.classify(cmd)[0], magie.GREEN, cmd)
 
     def test_orange(self):
         for cmd in ["mkdir ~/Projets", "touch notes.txt", "echo salut > note.txt", "cp a.txt b.txt",
                     "flatpak install flathub org.gimp.GIMP", "systemctl --user restart ollama",
                     "git pull", "sed -i s/a/b/ f.txt", "ollama pull llama3.2:3b", "python3 script.py",
-                    "curl -o x.zip https://exemple.com/x.zip"]:
+                    "curl -o x.zip https://exemple.com/x.zip",
+                    "Get-ChildItem | ForEach-Object { Rename-Item $_ ($_.Name + '.bak') }",
+                    "Get-Process | Select-Object @{n='x';e={Start-Process notepad}}",
+                    "Get-ChildItem; New-Item -ItemType Directory Test"]:
             self.assertEqual(magie.classify(cmd)[0], magie.ORANGE, cmd)
 
     def test_red_needs_strong_signature(self):

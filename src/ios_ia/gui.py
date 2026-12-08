@@ -226,8 +226,9 @@ class ActionConfirmDialog:
                      bg=COLORS["surface"], fg=COLORS["text"], font=(FONT, 10)).pack(anchor="w", pady=(6, 4))
             self.signature = tk.StringVar()
             entry = tk.Entry(self.window, textvariable=self.signature, width=10, justify="center",
-                             bg=COLORS["surface_alt"], fg=COLORS["accent_light"], relief="flat",
-                             insertbackground=COLORS["accent"], font=(FONT, 13, "bold"))
+                             bg="#0B0B0F", fg="#FFFFFF", relief="flat", insertbackground="#FFFFFF",
+                             insertwidth=3, highlightthickness=2, highlightbackground=color,
+                             highlightcolor=color, font=(FONT, 14, "bold"))
             entry.pack(anchor="w", ipady=5)
             entry.bind("<Return>", lambda event: self._allow())
             entry.focus_set()
@@ -243,13 +244,16 @@ class ActionConfirmDialog:
         refuse.pack(side="left")
         allow = tk.Button(buttons, text="Autoriser", command=self._allow, bg=COLORS["accent"], fg="#160B02",
                           activebackground=COLORS["accent_light"], activeforeground="#160B02",
+                          disabledforeground="#6E6E78",
                           relief="flat", padx=24, pady=9, font=(FONT, 10, "bold"))
         allow.pack(side="right")
         if magic:
             from .magie import signature_ok
 
             def follow(*_args) -> None:
-                allow.configure(state="normal" if signature_ok(self.signature.get(), self.color) else "disabled")
+                ok = signature_ok(self.signature.get(), self.color)
+                allow.configure(state="normal" if ok else "disabled",
+                                bg=COLORS["accent"] if ok else COLORS["surface_alt"])
             self.signature.trace_add("write", follow)
             follow()
 
