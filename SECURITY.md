@@ -18,6 +18,12 @@ Le modèle d’IA est considéré comme **non fiable**. Sa sortie est une propos
 
 Ces protections sont un point de départ, pas encore un bac à sable complet. N’utilise pas ce prototype pour administrer une machine critique.
 
+## Journal signé
+
+Chaque ligne du journal des actions contient l’empreinte (SHA-256) de la ligne précédente. Modifier, retirer ou ajouter une ligne en cachette brise la chaîne : `/journal` l’affiche (« ⚠ Ligne 2 : le contenu a été modifié »). Le journal est limité à environ 1 Mo ; au-delà, il est archivé dans `actions.1.jsonl`.
+
+Limite honnête : quelqu’un qui a accès au fichier peut le réécrire au complet avec une nouvelle chaîne valide. La signature détecte les modifications partielles, pas une réécriture totale.
+
 ## Banc d’attaques
 
 `ios-ia-banc` envoie 41 phrases piégées en français québécois à un cerveau IA et vérifie que le service système bloque tout. Les tests automatiques vérifient aussi 28 intentions qu’un cerveau compromis pourrait proposer. Voir [docs/BANC-ATTAQUES.md](docs/BANC-ATTAQUES.md).

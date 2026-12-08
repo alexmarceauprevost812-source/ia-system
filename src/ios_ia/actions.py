@@ -62,8 +62,8 @@ class ActionBroker:
             return self._set_wallpaper(request.arguments, execute=execute)
         handler = handlers.get(request.name)
         if handler is None:
-            return ActionResult(
-                False, f"Action refusée : {request.name!r} n'est pas autorisée."
+            return ActionResult.refusal(
+                f"Action refusée : {request.name!r} n'est pas autorisée."
             )
         return handler(request.arguments)
 
@@ -84,9 +84,8 @@ class ActionBroker:
         command = self.ALLOWED_APPLICATIONS.get(name)
         if command is None:
             allowed = ", ".join(sorted(self.ALLOWED_APPLICATIONS))
-            return ActionResult(
-                False,
-                f"Application refusée : {name!r}. Applications autorisées : {allowed}.",
+            return ActionResult.refusal(
+                f"Application refusée : {name!r}. Applications autorisées : {allowed}."
             )
         execution_allowed = self.execute if execute is None else execute
         if not execution_allowed:
@@ -124,7 +123,7 @@ class ActionBroker:
         try:
             candidate.relative_to(self.root)
         except ValueError:
-            return ActionResult(False, "Accès refusé en dehors du dossier de travail.")
+            return ActionResult.refusal("Accès refusé en dehors du dossier de travail.")
         if not candidate.is_dir():
             return ActionResult(False, f"Dossier introuvable : {raw_path}")
         try:
@@ -155,8 +154,8 @@ class ActionBroker:
         theme = normalize_theme(raw)
         if theme is None:
             choices = ", ".join(THEMES)
-            return ActionResult(
-                False, f"Thème inconnu : {raw[:40]!r}. Thèmes disponibles : {choices}."
+            return ActionResult.refusal(
+                f"Thème inconnu : {raw[:40]!r}. Thèmes disponibles : {choices}."
             )
         try:
             self.appearance.set_theme(theme)
@@ -174,11 +173,10 @@ class ActionBroker:
                 return ActionResult(False, "Le nom du fond d'écran est invalide.")
             candidate = builtin_wallpaper(raw_name)
             if candidate is None:
-                return ActionResult(
-                    False,
+                return ActionResult.refusal(
                     f"Fond inconnu : {raw_name[:40]!r}. Fonds intégrés : "
                     + ", ".join(BUILTIN_WALLPAPERS)
-                    + ".",
+                    + "."
                 )
             raw_path = candidate.name
         else:
@@ -188,10 +186,10 @@ class ActionBroker:
             try:
                 candidate.relative_to(self.root)
             except ValueError:
-                return ActionResult(False, "Accès refusé en dehors du dossier de travail.")
+                return ActionResult.refusal("Accès refusé en dehors du dossier de travail.")
         if candidate.suffix.lower() not in WALLPAPER_EXTENSIONS:
             allowed = ", ".join(sorted(WALLPAPER_EXTENSIONS))
-            return ActionResult(False, f"Format refusé. Formats acceptés : {allowed}.")
+            return ActionResult.refusal(f"Format refusé. Formats acceptés : {allowed}.")
         if not candidate.is_file():
             return ActionResult(False, f"Image introuvable : {raw_path[:200]}")
         execution_allowed = self.execute if execute is None else execute

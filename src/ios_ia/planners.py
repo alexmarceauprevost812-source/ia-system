@@ -82,10 +82,17 @@ class OllamaPlanner:
         self,
         model: str = "llama3.2:3b",
         base_url: str = "http://127.0.0.1:11434",
-        timeout: float = 30,
+        timeout: float | None = None,
     ) -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
+        # Un gros modèle local (ex. 5 Go) peut prendre plus d'une minute à se
+        # charger la première fois : délai généreux, ajustable par variable.
+        if timeout is None:
+            try:
+                timeout = float(os.getenv("IOS_IA_OLLAMA_TIMEOUT", "120"))
+            except ValueError:
+                timeout = 120.0
         self.timeout = timeout
         self.max_history = 12
         self.history: list[dict[str, str]] = []

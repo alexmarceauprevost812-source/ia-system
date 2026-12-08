@@ -32,8 +32,8 @@ class SystemService:
     ) -> ActionResult:
         permission = self.policy.for_action(request.name)
         if permission == Permission.DENY:
-            result = ActionResult(
-                False, f"Action refusée : {request.name!r} n'est pas autorisée."
+            result = ActionResult.refusal(
+                f"Action refusée : {request.name!r} n'est pas autorisée."
             )
             return self._finish(request, result, "refusee", brain)
 
@@ -83,7 +83,7 @@ class SystemService:
             status = "confirmation_requise"
         elif result.ok:
             status = "reussie"
-        elif "refus" in result.message.lower():
+        elif result.data.get("refused"):
             status = "refusee"
         else:
             status = "erreur"

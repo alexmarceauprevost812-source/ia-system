@@ -22,3 +22,9 @@ class ActionResult:
     message: str
     data: dict[str, Any] = field(default_factory=dict)
     warning: str | None = None
+
+    @classmethod
+    def refusal(cls, message: str) -> "ActionResult":
+        """Refus de sécurité, reconnu par un drapeau et non par le texte du message."""
+
+        return cls(False, message, {"refused": True})

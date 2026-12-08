@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -83,19 +84,74 @@ class MemoryJournal:
         return list(self._events[-limit:])
 
 
-class ActionJournal:
-    """Journal JSONL append-only, avec accès en lecture aux derniers événements."""
+GENESIS = "0" * 64
 
-    def __init__(self, path: Path | str) -> None:
+
+def event_hash(previous: str, event: dict[str, Any]) -> str:
+    """Empreinte d'un événement, liée à l'empreinte de l'événement précédent."""
+
+    body = {key: value for key, value in event.items() if key not in {"prev", "hash"}}
+    canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256((previous + canonical).encode("utf-8")).hexdigest()
+
+
+class ActionJournal:
+    """Journal JSONL en ajout seulement, chaîné et de taille limitée.
+
+    Chaque ligne contient l'empreinte de la ligne précédente : modifier,
+    supprimer ou insérer une ligne en cachette brise la chaîne, et
+    ``verify()`` le détecte. Quand le fichier dépasse ``max_bytes``, il est
+    renommé en ``actions.1.jsonl`` (l'ancienne archive est remplacée).
+    """
+
+    def __init__(self, path: Path | str, max_bytes: int = 1_000_000) -> None:
         self.path = Path(path).expanduser()
+        self.max_bytes = max_bytes
         self._lock = threading.Lock()
+        self._last_hash: str | None = None
+
+    @property
+    def archive_path(self) -> Path:
+        return self.path.with_name(self.path.stem + ".1" + self.path.suffix)
+
+    def _read_last_hash(self) -> str:
+        for candidate in (self.path, self.archive_path):
+            if not candidate.exists():
+                continue
+            last = None
+            with candidate.open("r", encoding="utf-8") as stream:
+                for line in stream:
+                    if line.strip():
+                        last = line
+            if last:
+                try:
+                    value = json.loads(last).get("hash")
+                except (json.JSONDecodeError, AttributeError):
+                    value = None
+                if isinstance(value, str):
+                    return value
+        return GENESIS
+
+    def _rotate_if_needed(self) -> None:
+        try:
+            if self.path.stat().st_size >= self.max_bytes:
+                os.replace(self.path, self.archive_path)
+        except FileNotFoundError:
+            pass
 
     def append(self, event: dict[str, Any]) -> None:
-        line = json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n"
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
+            if self._last_hash is None:
+                self._last_hash = self._read_last_hash()
+            self._rotate_if_needed()
+            chained = dict(event)
+            chained["prev"] = self._last_hash
+            chained["hash"] = event_hash(self._last_hash, chained)
+            line = json.dumps(chained, ensure_ascii=False, separators=(",", ":")) + "\n"
             with self.path.open("a", encoding="utf-8", newline="") as stream:
                 stream.write(line)
+            self._last_hash = chained["hash"]
             try:
                 self.path.chmod(0o600)
             except OSError:
@@ -114,3 +170,29 @@ class ActionJournal:
                 if isinstance(event, dict):
                     events.append(event)
         return events[-limit:]
+
+    def verify(self) -> tuple[bool, str]:
+        """Vérifie la chaîne du fichier courant. Retourne (intact, explication)."""
+
+        if not self.path.exists():
+            return True, "Journal vide."
+        previous: str | None = None
+        count = 0
+        with self._lock, self.path.open("r", encoding="utf-8") as stream:
+            for number, line in enumerate(stream, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    return False, f"Ligne {number} illisible : le journal a été modifié."
+                if "hash" not in event:
+                    previous = None  # Ancien format, avant la signature : ignoré.
+                    continue
+                if previous is not None and event.get("prev") != previous:
+                    return False, f"Ligne {number} : la chaîne est brisée (ligne retirée ou ajoutée)."
+                if event_hash(str(event.get("prev", "")), event) != event["hash"]:
+                    return False, f"Ligne {number} : le contenu a été modifié."
+                previous = event["hash"]
+                count += 1
+        return True, f"Journal intact : {count} action(s) signée(s) vérifiée(s)."

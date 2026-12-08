@@ -190,6 +190,11 @@ class TerminalIA:
         if not events:
             self.output_fn(self.palette.muted("Aucune action système journalisée."))
             return
+        verify = getattr(self.agent.service.journal, "verify", None)
+        if callable(verify):
+            intact, explanation = verify()
+            paint = self.palette.muted if intact else self.palette.warning
+            self.output_fn(paint(("✔ " if intact else "⚠ ") + explanation))
         for event in reversed(events):
             timestamp = str(event.get("timestamp", ""))[:19].replace("T", " ")
             action = event.get("action", "inconnue")
