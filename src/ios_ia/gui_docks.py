@@ -14,9 +14,13 @@ import subprocess
 import time
 
 try:
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
 except ImportError:  # sans Pillow, le bureau garde le dock du bas
     Image = None
+try:
+    from PIL import ImageTk
+except ImportError:  # Python sans tkinter : les images restent utilisables
+    ImageTk = None
 
 PEEK = 0.25
 SLIDE_MS = 200
