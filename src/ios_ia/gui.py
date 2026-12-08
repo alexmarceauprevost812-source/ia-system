@@ -8,6 +8,7 @@ import threading
 
 from .agent import Agent
 from .gui_theme import (
+    apply_user_theme,
     COLORS,
     TEMP_BACKGROUNDS,
     brain_from_agent,
@@ -29,7 +30,9 @@ class ActionConfirmDialog:
 
     def __init__(self, parent, request: ActionRequest) -> None:
         self.result = False
-        application = request.arguments.get("name", "inconnue")
+        from .terminal import TerminalIA
+
+        action_text = TerminalIA.describe(request)
         self.window = tk.Toplevel(parent)
         self.window.title("Autorisation requise — ios-ia")
         self.window.configure(bg=COLORS["surface"], padx=26, pady=24)
@@ -47,7 +50,7 @@ class ActionConfirmDialog:
         ).pack(anchor="w")
         tk.Label(
             self.window,
-            text=f"Ouvrir l’application « {application} » ?",
+            text=f"L’IA veut {action_text}. Autoriser ?",
             bg=COLORS["surface"],
             fg=COLORS["text"],
             font=("Segoe UI", 11),
@@ -449,7 +452,10 @@ class IosIAGui:
         self.set_brain(brain)
         if result.warning:
             self.append_message("system", f"Passage en mode secours : {result.warning}")
-        self.append_message(brain if result.ok else "error", result.message)
+        message = result.message
+        if result.ok and "theme" in result.data:
+            message += " Les couleurs de cette fenêtre changeront au prochain démarrage."
+        self.append_message(brain if result.ok else "error", message)
         self.pending = False
         self.send_button.configure(state="normal", text="Envoyer")
         self._show_mode()
@@ -537,7 +543,9 @@ def main(argv: list[str] | None = None) -> int:
     except tk.TclError as exc:
         print(f"Impossible d'ouvrir l'interface graphique : {exc}", file=sys.stderr)
         return 1
-    IosIAGui(root, create_agent(args))
+    agent = create_agent(args)
+    apply_user_theme(agent.broker.appearance.theme())
+    IosIAGui(root, agent)
     root.mainloop()
     return 0
 

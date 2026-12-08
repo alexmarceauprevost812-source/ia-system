@@ -71,5 +71,30 @@ class GuiThemeTests(unittest.TestCase):
             self.assertRegex(BRAIN_STYLES[name][1], r"^#[0-9A-Fa-f]{6}$")
 
 
+class UserThemeTests(unittest.TestCase):
+    def test_gui_follows_user_theme_but_ollama_stays_sky_blue(self):
+        from ios_ia import gui_theme
+
+        original = dict(gui_theme.COLORS), dict(gui_theme.BRAIN_STYLES)
+        try:
+            gui_theme.apply_user_theme("vert")
+            self.assertEqual(gui_theme.COLORS["accent"], "#39FF14")
+            self.assertEqual(gui_theme.brain_style("claude")[1], "#39FF14")
+            self.assertEqual(gui_theme.brain_style("ollama")[1], "#87CEFA")
+        finally:
+            gui_theme.COLORS.clear(); gui_theme.COLORS.update(original[0])
+            gui_theme.BRAIN_STYLES.clear(); gui_theme.BRAIN_STYLES.update(original[1])
+
+    def test_journal_labels_personalization_actions(self):
+        from ios_ia.gui_theme import journal_rows
+
+        rows = journal_rows(
+            [{"timestamp": "2026-12-08T02:00:00", "action": "set_theme",
+              "arguments": {"theme": "vert"}, "status": "reussie", "brain": "claude"}]
+        )
+        self.assertEqual(rows[0]["action"], "thème")
+        self.assertEqual(rows[0]["detail"], "vert")
+
+
 if __name__ == "__main__":
     unittest.main()

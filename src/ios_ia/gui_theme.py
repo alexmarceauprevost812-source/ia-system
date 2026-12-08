@@ -24,6 +24,27 @@ TEMP_BACKGROUNDS = (
     ("Brun orange", "#1B1009"),
 )
 
+def _hex(rgb: tuple[int, int, int]) -> str:
+    return "#{:02X}{:02X}{:02X}".format(*rgb)
+
+
+def apply_user_theme(theme: str) -> None:
+    """Remplace l'accent orange par la couleur du thème choisi par l'utilisateur.
+
+    À appeler avant de construire les fenêtres. Claude garde la couleur
+    d'accent du thème ; Ollama reste toujours en bleu ciel.
+    """
+
+    from .apparence import DEFAULT_THEME, THEMES
+
+    colors = THEMES.get(theme, THEMES[DEFAULT_THEME])
+    COLORS["accent"] = _hex(colors["accent"])
+    COLORS["accent_light"] = _hex(colors["light"])
+    BRAIN_STYLES["claude"] = ("Claude", COLORS["accent"])
+    for name in ("hybride", "service", "inconnu"):
+        BRAIN_STYLES[name] = (BRAIN_STYLES[name][0], COLORS["accent_light"])
+
+
 BRAIN_STYLES = {
     "claude": ("Claude", COLORS["accent"]),
     "ollama": ("Ollama", COLORS["ollama"]),
@@ -59,7 +80,9 @@ def journal_rows(events: list[dict[str, Any]]) -> list[dict[str, str]]:
     for event in reversed(events):
         timestamp = str(event.get("timestamp", ""))
         arguments = event.get("arguments", {})
-        detail = arguments.get("name") or arguments.get("path") or ""
+        detail = (
+            arguments.get("name") or arguments.get("path") or arguments.get("theme") or ""
+        )
         rows.append(
             {
                 "time": timestamp[11:19] if len(timestamp) >= 19 else "—",
@@ -67,6 +90,8 @@ def journal_rows(events: list[dict[str, Any]]) -> list[dict[str, str]]:
                     "open_application": "ouvrir",
                     "show_settings": "réglages",
                     "list_files": "fichiers",
+                    "set_theme": "thème",
+                    "set_wallpaper": "fond d'écran",
                 }.get(event.get("action"), event.get("action", "inconnue")),
                 "detail": detail,
                 "status": event.get("status", "inconnu"),
