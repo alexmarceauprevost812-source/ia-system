@@ -267,6 +267,11 @@ class FavDock:
         self.entries: list = []
         self.photos: dict = {}
         self.hover = None
+        self.out = 0.0          # 0 = rangé à 50 % dans le bord, 1 = sorti au complet
+        self.want_out = False
+        self.job = None
+        canvas.bind("<Motion>", self._motion, add="+")
+        canvas.bind("<Leave>", lambda e: self._set_out(False), add="+")
         canvas.bind("<MouseWheel>", self._wheel, add="+")
         canvas.bind("<Button-4>", lambda e: self._scroll(-1, e), add="+")
         canvas.bind("<Button-5>", lambda e: self._scroll(1, e), add="+")
@@ -292,10 +297,12 @@ class FavDock:
         shown = self.entries[self.first:self.first + self.VISIBLE]
         height = len(shown) * step
         top = self.middle - height // 2
-        shift = 14 if self.hover is not None else 0
-        x = self.left + self.size // 2 + 14 + shift
-        if self.hover is not None:
-            canvas.create_text(self.left + 14 + shift, top - 34, text=self.title, anchor="w",
+        # Rangé : la moitié du rond est cachée dans le bord gauche ; sorti : tout le rond + 14 px.
+        hidden_x = self.left
+        out_x = self.left + self.size // 2 + 14
+        x = round(hidden_x + (out_x - hidden_x) * self.out)
+        if self.out > 0.6:
+            canvas.create_text(x - self.size // 2, top - 34, text=self.title, anchor="w",
                                fill="#FF7A00", font=("DejaVu Sans", 10, "bold"), tags="favdock")
         if self.first > 0:
             canvas.create_text(x, top - 12, text="▲", fill="#FF7A00", font=("DejaVu Sans", 9), tags="favdock")
@@ -311,7 +318,7 @@ class FavDock:
             canvas.tag_bind(tag, "<Button-1>", lambda e, c=command: c())
             canvas.tag_bind(tag, "<Enter>", lambda e, i=index: self._set_hover(i))
             canvas.tag_bind(tag, "<Leave>", lambda e: self._set_hover(None))
-            if hovered:  # bulle du nom, comme .fav-nom d'OnionNav
+            if hovered and self.out >= 1.0:  # bulle du nom, comme .fav-nom d'OnionNav
                 text_id = canvas.create_text(x + self.size // 2 + 26, y, text=name, anchor="w",
                                              fill="#F4EEE8", font=("DejaVu Sans", 10), tags="favdock")
                 x1, y1, x2, y2 = canvas.bbox(text_id)
@@ -320,6 +327,31 @@ class FavDock:
                                   outline="#FF7A00", width=1, tags="favdock")
                 canvas.tag_lower(pill, text_id)
         canvas.tag_raise("favdock")
+
+    def _motion(self, event) -> None:
+        if self.entries:
+            strip = self.size + 40 if self.want_out else self.size // 2 + 6
+            self._set_out(event.x < self.left + strip)
+
+    def _set_out(self, wanted: bool) -> None:
+        if wanted != self.want_out:
+            self.want_out = wanted
+            if not wanted:
+                self.hover = None
+            if self.job is None:
+                self.job = self.root.after(FRAME_MS, self._animate)
+
+    def _animate(self) -> None:
+        self.job = None
+        goal = 1.0 if self.want_out else 0.0
+        step = FRAME_MS / SLIDE_MS
+        self.out = min(goal, self.out + step) if goal > self.out else max(goal, self.out - step)
+        try:
+            self.draw()
+        except Exception:  # noqa: BLE001 - canevas détruit
+            return
+        if self.out != goal:
+            self.job = self.root.after(FRAME_MS, self._animate)
 
     def _set_hover(self, index) -> None:
         if index != self.hover:
