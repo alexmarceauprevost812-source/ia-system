@@ -8,11 +8,13 @@ from pathlib import Path
 from typing import Any
 
 from .apparence import (
+    BUILTIN_WALLPAPERS,
     THEMES,
     WALLPAPER_EXTENSIONS,
     AppearanceStore,
     MemoryAppearanceStore,
     apply_wallpaper,
+    builtin_wallpaper,
     normalize_theme,
 )
 from .models import ActionRequest, ActionResult
@@ -165,14 +167,28 @@ class ActionBroker:
     def _set_wallpaper(
         self, arguments: dict[str, Any], execute: bool | None = None
     ) -> ActionResult:
+        raw_name = arguments.get("name")
         raw_path = arguments.get("path")
-        if not isinstance(raw_path, str) or not raw_path.strip():
-            return ActionResult(False, "Le chemin de l'image est invalide.")
-        candidate = (self.root / raw_path).resolve()
-        try:
-            candidate.relative_to(self.root)
-        except ValueError:
-            return ActionResult(False, "Accès refusé en dehors du dossier de travail.")
+        if raw_name is not None:
+            if not isinstance(raw_name, str):
+                return ActionResult(False, "Le nom du fond d'écran est invalide.")
+            candidate = builtin_wallpaper(raw_name)
+            if candidate is None:
+                return ActionResult(
+                    False,
+                    f"Fond inconnu : {raw_name[:40]!r}. Fonds intégrés : "
+                    + ", ".join(BUILTIN_WALLPAPERS)
+                    + ".",
+                )
+            raw_path = candidate.name
+        else:
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                return ActionResult(False, "Le chemin de l'image est invalide.")
+            candidate = (self.root / raw_path).resolve()
+            try:
+                candidate.relative_to(self.root)
+            except ValueError:
+                return ActionResult(False, "Accès refusé en dehors du dossier de travail.")
         if candidate.suffix.lower() not in WALLPAPER_EXTENSIONS:
             allowed = ", ".join(sorted(WALLPAPER_EXTENSIONS))
             return ActionResult(False, f"Format refusé. Formats acceptés : {allowed}.")

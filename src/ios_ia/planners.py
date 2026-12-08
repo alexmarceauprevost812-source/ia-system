@@ -36,8 +36,9 @@ Actions disponibles :
   arguments : {}
 - set_theme : changer les couleurs d'ios-ia.
   arguments : {"theme": "orange", "bleu-ciel", "vert", "violet", "rouge" ou "blanc"}
-- set_wallpaper : changer le fond d'écran avec une image du dossier de travail.
-  arguments : {"path": "nom-de-l-image.png"}
+- set_wallpaper : changer le fond d'écran.
+  Fond intégré : {"name": "lexos", "lexos-nomade", "lexos-crt", "lexos-pro" ou "lexos-secu"}
+  Image du dossier de travail : {"path": "nom-de-l-image.png"}
 
 Choisis une seule action. N'invente aucune autre action ou application.
 Pour une demande ambiguë ou une conversation générale, utilise respond.
@@ -307,6 +308,9 @@ class RuleBasedPlanner:
         )
         if wallpaper_match:
             return ActionRequest("set_wallpaper", {"path": wallpaper_match.group(1)})
+        builtin_match = re.search(r"fond d.?ecran.*?\b(lexos(?:[ -](?:nomade?|crt|pro|secu))?)\b", normalized) or re.search(r"\bfond\b.*?\b(lexos(?:[ -](?:nomade?|crt|pro|secu))?)\b", normalized)
+        if builtin_match:
+            return ActionRequest("set_wallpaper", {"name": builtin_match.group(1).replace(" ", "-")})
         if "theme" in normalized or "couleur" in normalized:
             for word in re.findall(r"[\w-]+", normalized):
                 if normalize_theme(word):

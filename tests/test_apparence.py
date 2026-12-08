@@ -180,3 +180,44 @@ class CliIsolationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuiltinWallpaperTests(unittest.TestCase):
+    def test_lexos_wallpapers_are_shipped(self):
+        from ios_ia.apparence import BUILTIN_WALLPAPERS, builtin_wallpaper
+
+        for name in BUILTIN_WALLPAPERS:
+            self.assertTrue(builtin_wallpaper(name).is_file(), name)
+        self.assertEqual(builtin_wallpaper("Nomade").name, "lexos-nomade.jpg")
+        self.assertIsNone(builtin_wallpaper("../../etc/passwd"))
+
+    def test_builtin_wallpaper_needs_confirmation_then_applies(self):
+        applier = FakeApplier()
+        service = SystemService(broker=ActionBroker(execute=True, wallpaper_applier=applier))
+        request = ActionRequest("set_wallpaper", {"name": "lexos-nomade"})
+        self.assertEqual(service.dispatch(request).data["status"], "confirmation_requise")
+        self.assertEqual(applier.calls, [])
+        self.assertTrue(service.dispatch(request, confirm=lambda _: True).ok)
+        self.assertEqual(applier.calls[0].name, "lexos-nomade.jpg")
+        self.assertEqual(service.recent_actions(1)[0]["arguments"], {"name": "lexos-nomade"})
+
+    def test_unknown_builtin_is_refused_without_asking(self):
+        asked = []
+        service = SystemService(broker=ActionBroker(execute=True, wallpaper_applier=FakeApplier()))
+        result = service.dispatch(
+            ActionRequest("set_wallpaper", {"name": "../secret"}),
+            confirm=lambda r: asked.append(r) or True,
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(asked, [])
+
+    def test_rules_understand_builtin_wallpapers_offline(self):
+        planner = RuleBasedPlanner()
+        self.assertEqual(
+            planner.plan("Mets le fond d'écran LexOS nomade"),
+            ActionRequest("set_wallpaper", {"name": "lexos-nomade"}),
+        )
+        self.assertEqual(
+            planner.plan("change le fond pour lexos"),
+            ActionRequest("set_wallpaper", {"name": "lexos"}),
+        )

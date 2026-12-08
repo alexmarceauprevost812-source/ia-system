@@ -42,6 +42,32 @@ THEME_ALIASES = {
 
 WALLPAPER_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
+# Fonds d'écran fournis avec ios-ia, repris de LexOS Pro (lexOS-2.0) d'Alex.
+FONDS_DIR = Path(__file__).with_name("fonds")
+BUILTIN_WALLPAPERS = {
+    "lexos": "Le fond LexOS officiel, braise orange",
+    "lexos-nomade": "LexOS Nomade, logo néon",
+    "lexos-crt": "LexOS style écran cathodique",
+    "lexos-pro": "La bannière LexOS Pro open source",
+    "lexos-secu": "Le fond sécurité, rouge",
+}
+
+
+def builtin_wallpaper(name: str) -> Path | None:
+    """Retourne l'image d'un fond intégré, ou None si le nom n'existe pas."""
+
+    decomposed = unicodedata.normalize("NFKD", name.lower().strip())
+    plain = "".join(char for char in decomposed if not unicodedata.combining(char))
+    slug = "-".join(plain.replace("_", " ").split()).removesuffix(".jpg")
+    slug = {"nomade": "lexos-nomade", "nomad": "lexos-nomade", "lexos-nomad": "lexos-nomade",
+            "crt": "lexos-crt", "pro": "lexos-pro", "lexos-pro-open-source": "lexos-pro",
+            "secu": "lexos-secu", "securite": "lexos-secu", "lexos-securite": "lexos-secu",
+            "officiel": "lexos", "lexos-officiel": "lexos"}.get(slug, slug)
+    if slug not in BUILTIN_WALLPAPERS:
+        return None
+    path = FONDS_DIR / f"{slug}.jpg"
+    return path if path.is_file() else None
+
 
 def normalize_theme(name: str) -> str | None:
     """Retourne le nom officiel d'un thème, ou None s'il n'existe pas."""

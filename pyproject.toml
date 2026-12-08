@@ -33,6 +33,9 @@ ios-ia-banc = "ios_ia.banc_attaques:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+ios_ia = ["fonds/*.jpg"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

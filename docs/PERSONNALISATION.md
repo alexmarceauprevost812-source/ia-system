@@ -22,6 +22,23 @@ La variable `IOS_IA_CONFIG_DIR` permet de choisir un autre dossier.
 
 ## Fond d'écran
 
+### Fonds intégrés (repris de LexOS Pro)
+
+ios-ia inclut cinq fonds d'écran du projet LexOS Pro (lexOS-2.0), le même créateur :
+
+| Nom | Description |
+| --- | --- |
+| `lexos` | Le fond LexOS officiel, braise orange |
+| `lexos-nomade` | LexOS Nomade, logo néon |
+| `lexos-crt` | LexOS style écran cathodique |
+| `lexos-pro` | La bannière LexOS Pro open source |
+| `lexos-secu` | Le fond sécurité, rouge |
+
+Exemple : « Mets le fond d'écran LexOS nomade ». Les images sont dans
+`src/ios_ia/fonds/` (2560 × 1440).
+
+### Tes propres images
+
 - L'image doit être **dans le dossier de travail** : aucun chemin vers l'extérieur.
 - Formats acceptés : `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`.
 - Sans `--execute`, le changement est seulement simulé.

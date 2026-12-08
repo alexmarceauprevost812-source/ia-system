@@ -167,7 +167,8 @@ class TerminalIA:
         if request.name == "open_application":
             return f"ouvrir {request.arguments.get('name', 'inconnue')}"
         if request.name == "set_wallpaper":
-            return f"changer ton fond d'écran pour {request.arguments.get('path', '?')}"
+            target = request.arguments.get("name") or request.arguments.get("path", "?")
+            return f"changer ton fond d'écran pour {target}"
         return f"faire l'action {request.name}"
 
     def _confirm(self, request: ActionRequest) -> bool:
