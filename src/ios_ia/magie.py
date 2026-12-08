@@ -182,7 +182,11 @@ def classify(command: str) -> tuple[str, str]:
 
 def shell_argv(command: str) -> list[str]:
     if os.name == "nt":
-        return ["powershell", "-NoProfile", "-NonInteractive", "-Command", command]
+        # Sortie en UTF-8, sinon les accents arrivent brisés (« R�pertoire »). Ajouté APRÈS le
+        # classement : la personne signe sa commande, ce préfixe ne change que l'affichage.
+        utf8 = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "$OutputEncoding = [System.Text.Encoding]::UTF8; ")
+        return ["powershell", "-NoProfile", "-NonInteractive", "-Command", utf8 + command]
     shell = shutil.which("bash") or "/bin/sh"
     return [shell, "-c", command]
 

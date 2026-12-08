@@ -60,6 +60,13 @@ class ClassifyTests(unittest.TestCase):
         ok, out = magie.run("head -c 20000 /dev/zero | tr '\\0' a")
         self.assertLess(len(out), magie.MAX_OUTPUT + 200)
 
+    def test_windows_output_is_utf8(self):
+        with mock.patch.object(magie.os, "name", "nt"):
+            argv = magie.shell_argv("Get-Date")
+        self.assertEqual(argv[0], "powershell")
+        self.assertIn("UTF8", argv[-1])
+        self.assertTrue(argv[-1].endswith("Get-Date"))
+
     def test_prompt_only_for_claude(self):
         self.assertNotIn("run_command", SYSTEM_PROMPT)
         self.assertIn("run_command", CLAUDE_PROMPT)
