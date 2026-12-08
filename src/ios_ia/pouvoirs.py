@@ -26,6 +26,9 @@ def _gpu_status() -> dict[str, Any] | None:
     """Lit la carte NVIDIA avec nvidia-smi, si elle est présente."""
 
     nvidia_smi = shutil.which("nvidia-smi")
+    wsl_nvidia_smi = Path("/usr/lib/wsl/lib/nvidia-smi")  # WSL2 : outil fourni par Windows
+    if not nvidia_smi and wsl_nvidia_smi.exists():
+        nvidia_smi = str(wsl_nvidia_smi)
     if not nvidia_smi:
         return None
     try:
