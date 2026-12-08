@@ -103,11 +103,37 @@ _CSIDL = {"mydocuments": 5, "personal": 5, "desktop": 0, "desktopdirectory": 16,
           "myvideos": 14, "mypictures": 39, "userprofile": 40}
 
 
+_XDG = {5: "DOCUMENTS", 0: "DESKTOP", 16: "DESKTOP", 13: "MUSIC", 14: "VIDEOS", 39: "PICTURES", -1: "DOWNLOAD"}
+
+
+def _xdg_folder(kind: str) -> str | None:
+    """Linux : le vrai dossier selon ~/.config/user-dirs.dirs (« Téléchargements » sur un Linux en français)."""
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "user-dirs.dirs"
+    try:
+        for line in config.read_text(encoding="utf-8").splitlines():
+            match = re.match(rf'\s*XDG_{kind}_DIR="(.+)"', line)
+            if match:
+                value = match.group(1).replace("$HOME", str(Path.home()))
+                if value.rstrip("/") != str(Path.home()):
+                    return value
+    except OSError:
+        pass
+    return None
+
+
 def known_folder(name: str) -> str | None:
     key = name.strip().strip("'\"").lower()
     home = Path.home()
     if key in {"downloads", "telechargements"}:
+        if os.name != "nt":
+            found = _xdg_folder("DOWNLOAD")
+            if found:
+                return found
         return str(home / "Downloads")
+    if os.name != "nt" and key in _CSIDL and _CSIDL[key] in _XDG:
+        found = _xdg_folder(_XDG[_CSIDL[key]])
+        if found:
+            return found
     if key not in _CSIDL:
         return None
     if os.name == "nt":
