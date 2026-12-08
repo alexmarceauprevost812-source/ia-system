@@ -248,6 +248,23 @@ class TrashTargetTests(unittest.TestCase):
                          [Path("/tmp/a b")])
         self.assertEqual(magie.trash_targets("rm /tmp/a /tmp/b"), [Path("/tmp/a"), Path("/tmp/b")])
 
+    def test_join_path_written_out(self):
+        cmd = ("Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Test-Corbeille') "
+               "-Recurse -Confirm:$false")
+        out = magie.expand_known_paths(cmd)
+        docs = magie.known_folder("MyDocuments")
+        self.assertIn("Test-Corbeille", out)
+        self.assertNotIn("Join-Path", out)
+        targets = magie.trash_targets(out)
+        self.assertIsNotNone(targets, out)
+        self.assertEqual(str(targets[0]).replace("\\", "/"), (docs.rstrip("/\\") + "/Test-Corbeille").replace("\\", "/"))
+        self.assertEqual(magie.classify(out)[0], magie.RED)
+
+    def test_complicated_delete_is_refused(self):
+        for cmd in ('Remove-Item (Get-ChildItem x) -Recurse', "Get-ChildItem | Remove-Item", "rm a; rm b",
+                    "rm $(cat liste)", "rm {a,b}"):
+            self.assertEqual(magie.classify(cmd)[0], magie.FORBIDDEN, cmd)
+
     def test_not_simple(self):
         for cmd in ("ls", "rm a; ls", "rm a && echo x", "rm *.txt", "rm $X", "kill 3", "rm -rf", "echo rm a"):
             self.assertIsNone(magie.trash_targets(cmd), cmd)

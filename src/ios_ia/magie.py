@@ -130,8 +130,25 @@ def expand_known_paths(command: str) -> str:
 
     text = re.sub(r"\$\(\s*\[(?:System\.)?Environment\]::GetFolderPath\(\s*['\"]?(\w+)['\"]?\s*\)\s*\)",
                   folder, command, flags=re.I)
-    text = re.sub(r"\[(?:System\.)?Environment\]::GetFolderPath\(\s*['\"]?(\w+)['\"]?\s*\)", folder, text, flags=re.I)
+    def quoted_folder(match: re.Match) -> str:
+        path = known_folder(match.group(1))
+        return f'"{path}"' if path else match.group(0)
+
+    text = re.sub(r"\[(?:System\.)?Environment\]::GetFolderPath\(\s*['\"]?(\w+)['\"]?\s*\)", quoted_folder, text,
+                  flags=re.I)
+    text = re.sub(r"\(\s*(\"[^\"$`()]*\")\s*\)", r"\1", text)   # ("C:\…") → "C:\…"
     text = re.sub(r"\$env:(?:USERPROFILE|HOME)\b|\$\{HOME\}|\$HOME\b", lambda _m: home, text, flags=re.I)
+    # (Join-Path "C:\…\Documents" 'Test') → "C:\…\Documents\Test" quand les deux morceaux sont écrits.
+    piece = r"(\"[^\"$`()]+\"|'[^'$`()]+'|[^\s\"'$`()]+)"
+    join = re.compile(rf"\(\s*Join-Path\s+(?:-Path\s+)?{piece}\s+(?:-ChildPath\s+)?{piece}\s*\)", re.I)
+
+    def joined(match: re.Match) -> str:
+        left, right = (p.strip("'\"") for p in match.groups())
+        sep = "\\" if ("\\" in left or re.match(r"[a-z]:", left, re.I)) else "/"
+        return '"' + left.rstrip("\\/") + sep + right.lstrip("\\/") + '"'
+
+    for _ in range(3):
+        text = join.sub(joined, text)
     return text
 
 
@@ -238,6 +255,9 @@ def classify(command: str) -> tuple[str, str]:
     plain = re.sub(r"\$(true|false|null)\b", "", low)
     if _BROAD_DELETE.search(plain) or _deletes_protected(text):
         return FORBIDDEN, "effacerait trop large (dossier perso, racine ou étoile *)"
+    if _DELETE_WORD.search(low) and trash_targets(text) is None:
+        return FORBIDDEN, ("pour effacer, écris une commande simple avec le chemin complet "
+                           "(ex. Remove-Item -LiteralPath \"C:\\…\\dossier\" -Recurse) : ios-ia l'envoie à la corbeille")
     for pattern, reason in RED_PATTERNS:
         if re.search(pattern, low):
             return RED, reason
@@ -307,7 +327,7 @@ def trash_targets(command: str) -> list[Path] | None:
     laisser la commande effacer pour de bon.
     """
     text = command.strip()
-    if re.search(r"[|;&<>`*?]|\$(?!(true|false|null)\b)", text, re.I):
+    if re.search(r"[|;&<>`*?(){}\[\]]|\$(?!(true|false|null)\b)", text, re.I):
         return None
     tokens = re.findall(r'"[^"]*"|\'[^\']*\'|\S+', text)
     if not tokens or tokens[0].lower() not in _DELETE_PROGRAMS:
