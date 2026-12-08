@@ -559,10 +559,15 @@ class IosIAGui:
                 options["image"] = picture
             entries.append((app.name, app.name[:1].upper(), lambda a=app: self._launch(a), options))
         for name, glyph, command, filled in (
-                ("Terminal ia", ">_", self._terminal, True), ("Agenda", str(datetime.now().day), self.show_agenda, False),
+                ("Terminal ia", ">_", self._terminal, "ios-ia"), ("Agenda", str(datetime.now().day), self.show_agenda, False),
                 ("Applications", "⋮⋮⋮", self.show_app_grid, False), ("ios-ia : espace, connexions, pouvoirs…", "✦",
                                                                    self.ios_menu, False)):
-            entries.append((name, glyph, command, {"filled": filled}))
+            options = {"filled": bool(filled)}
+            if filled == "ios-ia":  # notre propre icône officielle
+                logo = Path(__file__).with_name("icones") / "ios-ia-256.png"
+                if logo.is_file():
+                    options = {"image": gui_docks.Image.open(logo)}
+            entries.append((name, glyph, command, options))
         store = lanceur.store_app(apps)
         if store:
             entries.append(("Logithèque (télécharger des applications)", "⬇", self._open_store, {}))

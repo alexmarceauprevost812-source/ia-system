@@ -53,3 +53,21 @@ class LanceurTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IconPathTests(unittest.TestCase):
+    def test_finds_largest_png_in_any_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for folder in ("icons/hicolor/48x48/apps", "icons/hicolor/256x256/apps", "icons/Humanity/apps/64"):
+                (base / folder).mkdir(parents=True)
+            (base / "icons/hicolor/48x48/apps/monapp.png").write_bytes(b"p")
+            (base / "icons/hicolor/256x256/apps/monapp.png").write_bytes(b"p")
+            (base / "icons/Humanity/apps/64/autre.png").write_bytes(b"p")
+            with mock.patch.dict(os.environ, {"XDG_DATA_DIRS": str(base), "XDG_DATA_HOME": str(base / "h")}), \
+                 mock.patch.object(lanceur, "current_icon_theme", lambda: None):
+                lanceur.icon_path.cache_clear()
+                self.assertIn("256x256", str(lanceur.icon_path("monapp")))
+                self.assertTrue(str(lanceur.icon_path("autre")).endswith("apps/64/autre.png"))
+                self.assertIsNone(lanceur.icon_path("absente"))
+                lanceur.icon_path.cache_clear()

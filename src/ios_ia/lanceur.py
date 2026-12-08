@@ -12,6 +12,7 @@ de base.
 from __future__ import annotations
 
 import configparser
+import functools
 import os
 import re
 import shlex
@@ -49,7 +50,13 @@ DEFAULT_PINS_LINUX = (
 def _data_dirs() -> list[Path]:
     home = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share")
     system = os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
-    return [home] + [Path(part) for part in system.split(":") if part]
+    dirs = [home] + [Path(part) for part in system.split(":") if part]
+    # Applications Flatpak et Snap (Logithèque d'Ubuntu) : elles ont leurs propres dossiers.
+    for extra in (home / "flatpak" / "exports" / "share", Path("/var/lib/flatpak/exports/share"),
+                  Path("/var/lib/snapd/desktop")):
+        if extra not in dirs:
+            dirs.append(extra)
+    return dirs
 
 
 def _read_desktop(path: Path) -> App | None:
@@ -143,23 +150,114 @@ def launch(app: App) -> str | None:
         return f"Impossible de lancer {app.name} : {exc}"
 
 
-def icon_path(icon: str, size: int = 48) -> Path | None:
-    """Trouve le fichier PNG d'une icône (thème hicolor, pixmaps, chemin direct)."""
+ICON_THEMES = ("Papirus", "Papirus-Dark", "Yaru", "elementary-xfce", "elementary-xfce-dark", "Adwaita",
+               "breeze", "Humanity", "hicolor")
+ICON_SIZES = ("256x256", "128x128", "96x96", "64x64", "48x48", "512x512", "32x32")
+
+
+def current_icon_theme() -> str | None:
+    """Le thème d'icônes choisi dans le bureau (XFCE ou GNOME), s'il est connu."""
+
+    if shutil.which("xfconf-query"):
+        name = _run(["xfconf-query", "-c", "xsettings", "-p", "/Net/IconThemeName"]).strip()
+        if name:
+            return name
+    if shutil.which("gsettings"):
+        name = _run(["gsettings", "get", "org.gnome.desktop.interface", "icon-theme"]).strip().strip("'")
+        if name:
+            return name
+    return None
+
+
+def _svg_to_png(svg: Path, size: int) -> Path | None:
+    """Les icônes officielles sont souvent en SVG : on en garde une copie PNG en cache."""
+
+    cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "ios-ia" / "icones"
+    import hashlib
+
+    digest = hashlib.sha1(str(svg).encode("utf-8")).hexdigest()[:10]
+    target = cache / f"{svg.stem}-{digest}-{size}.png"
+    try:
+        if target.is_file() and target.stat().st_mtime >= svg.stat().st_mtime:
+            return target
+        cache.mkdir(parents=True, exist_ok=True)
+        converter = shutil.which("rsvg-convert")
+        if converter:
+            subprocess.run([converter, "-w", str(size), "-h", str(size), "-o", str(target), str(svg)],
+                           check=True, capture_output=True, timeout=10)
+            return target if target.is_file() else None
+        try:
+            import cairosvg  # type: ignore[import-not-found]
+        except ImportError:
+            return None
+        cairosvg.svg2png(url=str(svg), write_to=str(target), output_width=size, output_height=size)
+        return target if target.is_file() else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _usable(path: Path, size: int) -> Path | None:
+    suffix = path.suffix.lower()
+    if suffix in {".png", ".xpm", ".jpg", ".jpeg", ".webp", ".ico", ".bmp"}:
+        return path
+    if suffix in {".svg", ".svgz"}:
+        return _svg_to_png(path, size)
+    return None
+
+
+def _size_of(folder: str) -> int:
+    if folder == "scalable":
+        return 10_000
+    digits = folder.split("x")[0].split("@")[0]
+    return int(digits) if digits.isdigit() else 0
+
+
+def _best_in_theme(root: Path, icon: str, size: int) -> Path | None:
+    """Toutes les dispositions de thèmes : 48x48/apps (hicolor, Papirus), apps/48 (Humanity),
+    scalable/apps (Adwaita). On prend la plus grande taille utile."""
+    found = []
+    for pattern in (f"*/apps/{icon}.*", f"apps/*/{icon}.*", f"*/applications/{icon}.*"):
+        for candidate in root.glob(pattern):
+            folder = candidate.parent.name if candidate.parent.name not in {"apps", "applications"} \
+                else candidate.parent.parent.name
+            found.append((_size_of(folder), candidate))
+    for _, candidate in sorted(found, key=lambda item: -item[0]):
+        usable = _usable(candidate, size)
+        if usable:
+            return usable
+    return None
+
+
+@functools.lru_cache(maxsize=512)
+def icon_path(icon: str, size: int = 128) -> Path | None:
+    """Trouve l'icône officielle d'une application : son thème, puis les thèmes courants
+    (PNG ou SVG converti), puis pixmaps. Toujours un fichier image que Pillow sait lire."""
 
     if not icon:
         return None
     direct = Path(icon)
     if direct.is_absolute():
-        return direct if direct.is_file() and direct.suffix.lower() == ".png" else None
-    candidates = []
-    for base in _data_dirs():
-        for theme in ("hicolor", "Papirus", "Adwaita", "elementary-xfce"):
-            for folder in (f"{size}x{size}", "64x64", "128x128", "256x256", "32x32", "512x512"):
-                candidates.append(base / "icons" / theme / folder / "apps" / f"{icon}.png")
-        candidates.append(base / "pixmaps" / f"{icon}.png")
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
+        return _usable(direct, size) if direct.is_file() else None
+    themes = list(ICON_THEMES)
+    chosen = current_icon_theme()
+    if chosen:
+        themes.insert(0, chosen)
+    bases = _data_dirs() + [Path.home() / ".icons"]
+    for theme in themes:
+        for base in bases:
+            root = base / "icons" / theme if base.name != ".icons" else base / theme
+            if not root.is_dir():
+                continue
+            found = _best_in_theme(root, icon, size)
+            if found:
+                return found
+    for base in bases:
+        for suffix in (".png", ".svg", ".xpm"):
+            candidate = base / "pixmaps" / f"{icon}{suffix}"
+            if candidate.is_file():
+                found = _usable(candidate, size)
+                if found:
+                    return found
     return None
 
 
