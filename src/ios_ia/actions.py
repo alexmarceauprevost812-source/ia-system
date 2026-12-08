@@ -321,16 +321,14 @@ class ActionBroker:
         return ActionResult(True, pouvoirs.format_status(status), {"status_checked": True})
 
     def _find_files(self, arguments: dict[str, Any]) -> ActionResult:
+        """Chercher par le sens : genre, période, mots proches, contenu des documents."""
+        from . import recherche
+
         query = arguments.get("query")
-        if not isinstance(query, str) or not query.strip() or len(query) > 100:
-            return ActionResult(False, "Dis-moi quoi chercher, par exemple : « trouve ma facture Hydro ».")
-        roots = pouvoirs.search_roots(self.home)
-        found = pouvoirs.find_files(query, roots)
-        if not found:
-            return ActionResult(True, f"Aucun fichier trouvé pour « {query[:60]} » dans tes dossiers personnels.", {"found": 0})
-        lines = [f"{len(found)} fichier(s) trouvé(s) pour « {query[:60]} » :"]
-        lines += [f"   {path.name}  —  {path.parent}" for path in found]
-        return ActionResult(True, "\n".join(lines), {"found": len(found)})
+        if not isinstance(query, str) or not query.strip() or len(query) > 200:
+            return ActionResult(False, "Dis-moi quoi chercher, par exemple : « la photo du camion de l'hiver passé ».")
+        message, count = recherche.answer(query, pouvoirs.search_roots(self.home))
+        return ActionResult(True, message, {"found": count})
 
     def _biggest_files(self, arguments: dict[str, Any]) -> ActionResult:
         found = pouvoirs.biggest_files(pouvoirs.search_roots(self.home))

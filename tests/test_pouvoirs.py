@@ -210,7 +210,7 @@ class PersonalFolderTests(unittest.TestCase):
 
     def test_find_nothing(self):
         result = self.service.dispatch(ActionRequest("find_files", {"query": "pizza"}))
-        self.assertIn("Aucun fichier trouvé", result.message)
+        self.assertIn("rien trouvé", result.message)
 
     def test_biggest_files(self):
         result = self.service.dispatch(ActionRequest("biggest_files"))

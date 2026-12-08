@@ -48,7 +48,7 @@ Actions disponibles :
   arguments : {}
 - undo_organize : annuler le dernier rangement des téléchargements.
   arguments : {}
-- find_files : chercher un fichier par son nom dans les dossiers personnels.
+- find_files : chercher des fichiers PAR LE SENS dans les dossiers personnels ; arguments {"query": "la description de l'utilisateur, dans ses mots"} (ex. « la photo du camion de l'hiver passé », « mon CV », « les vidéos de la semaine dernière »). ios-ia comprend le genre, la période et les mots proches.
   arguments : {"query": "mots du nom, ex. facture hydro"}
 - biggest_files : montrer les plus gros fichiers (ce qui prend de la place).
   arguments : {}
@@ -388,7 +388,9 @@ class RuleBasedPlanner:
             return ActionRequest("open_application", {"name": name})
         if re.search(r"prend\w* (de |toute )?la place|plus gros fichiers|gros fichiers|manque de place|plus de place", normalized):
             return ActionRequest("biggest_files")
-        find_match = re.search(r"\b(?:trouve|trouver|cherche|chercher|ou est|ou sont)\b(.+)", normalized)
+        find_match = re.search(r"\b(?:trouve|trouver|cherche|chercher|ou est|ou sont|retrouve)\b(.+)", normalized) \
+            or re.search(r"\b(?:montre|affiche)(?:-moi| moi)?\s+((?:mes|les|la|le)\s+(?:photos?|videos?|documents?|"
+                         r"images?|musiques?|chansons?|fichiers?).*)", normalized)
         if find_match and "telecharg" not in find_match.group(1):
             return ActionRequest("find_files", {"query": find_match.group(1).strip(" ?.!")})
         open_match = re.search(
