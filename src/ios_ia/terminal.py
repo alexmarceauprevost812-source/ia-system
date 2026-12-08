@@ -2,10 +2,75 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from collections.abc import Callable
 
 from .agent import Agent
 from .models import ActionRequest, ActionResult
+
+
+def _enable_windows_colors() -> bool:
+    """Active les codes couleur ANSI dans la console Windows (PowerShell, cmd)."""
+
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))
+    except (AttributeError, OSError):
+        return False
+
+
+class Palette:
+    """Couleurs du terminal, tirées de docs/DESIGN.md (noir et orange)."""
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+
+    @classmethod
+    def auto(cls) -> Palette:
+        wanted = (
+            "NO_COLOR" not in os.environ
+            and hasattr(sys.stdout, "isatty")
+            and sys.stdout.isatty()
+        )
+        return cls(wanted and _enable_windows_colors())
+
+    def _paint(self, text: str, rgb: tuple[int, int, int], bold: bool = False) -> str:
+        if not self.enabled:
+            return text
+        red, green, blue = rgb
+        weight = "\033[1m" if bold else ""
+        return f"{weight}\033[38;2;{red};{green};{blue}m{text}\033[0m"
+
+    def accent(self, text: str) -> str:  # #FF7A00
+        return self._paint(text, (255, 122, 0), bold=True)
+
+    def light(self, text: str) -> str:  # #FFB25B
+        return self._paint(text, (255, 178, 91))
+
+    def muted(self, text: str) -> str:  # orange sombre, pour les indications
+        return self._paint(text, (176, 104, 40))
+
+    def warning(self, text: str) -> str:
+        return self._paint(text, (255, 80, 40), bold=True)
+
+    def prompt(self, text: str) -> str:
+        """Invite orange ; le texte tapé par l'utilisateur s'affiche en orange clair."""
+
+        if not self.enabled:
+            return text
+        return f"\033[1m\033[38;2;255;122;0m{text}\033[0m\033[38;2;255;178;91m"
+
+    def reset(self) -> str:
+        return "\033[0m" if self.enabled else ""
 
 
 class TerminalIA:
@@ -16,19 +81,36 @@ class TerminalIA:
         agent: Agent,
         input_fn: Callable[[str], str] = input,
         output_fn: Callable[[str], None] = print,
+        palette: Palette | None = None,
     ) -> None:
         self.agent = agent
         self.input_fn = input_fn
         self.output_fn = output_fn
+        if palette is None:
+            interactive = input_fn is input and output_fn is print
+            palette = Palette.auto() if interactive else Palette(False)
+        self.palette = palette
+
+    def _ask(self, question: str) -> str:
+        try:
+            return self.input_fn(self.palette.prompt(question))
+        finally:
+            reset = self.palette.reset()
+            if reset:
+                sys.stdout.write(reset)
+                sys.stdout.flush()
 
     def _show_welcome(self) -> None:
-        self.output_fn("ios-ia — Terminal IA")
-        self.output_fn("Parle naturellement à l’IA. Tape /aide pour être guidé.")
-        self.output_fn("Exemples : « Bonjour », « Liste les fichiers », « Ouvre Firefox ».")
+        p = self.palette
+        self.output_fn(p.accent("ios-ia — Terminal IA"))
+        self.output_fn(p.light("Parle naturellement à l’IA. Tape /aide pour être guidé."))
+        self.output_fn(
+            p.muted("Exemples : « Bonjour », « Liste les fichiers », « Ouvre Firefox ».")
+        )
         self._show_mode()
 
     def _show_help(self) -> None:
-        self.output_fn(
+        self.output_fn(self.palette.light(
             "Aide du terminal IA\n"
             "• Écris une question ou une demande en langage naturel.\n"
             "• /etat : afficher le modèle et le mode de sécurité.\n"
@@ -37,25 +119,29 @@ class TerminalIA:
             "• /quitter : fermer le terminal.\n\n"
             "En mode simulation, aucune application n’est réellement ouverte.\n"
             "Avec --execute, le terminal demande ton autorisation avant chaque ouverture."
-        )
+        ))
 
     def _show_mode(self) -> None:
         if self.agent.broker.execute:
-            self.output_fn("Mode : exécution réelle avec confirmation avant chaque action.")
+            self.output_fn(self.palette.muted(
+                "Mode : exécution réelle avec confirmation avant chaque action."
+            ))
         else:
-            self.output_fn("Mode : simulation. Utilise ios-ia --execute pour les actions réelles.")
+            self.output_fn(self.palette.muted(
+                "Mode : simulation. Utilise ios-ia --execute pour les actions réelles."
+            ))
 
     def _confirm(self, request: ActionRequest) -> bool:
         application = request.arguments.get("name", "inconnue")
-        answer = self.input_fn(
+        answer = self._ask(
             f"L’IA demande à ouvrir {application}. Autoriser cette action ? [o/N] "
         )
         return answer.strip().lower() in {"o", "oui", "y", "yes"}
 
     def _print_result(self, result: ActionResult) -> None:
         if result.warning:
-            self.output_fn(f"Avertissement IA : {result.warning}")
-        self.output_fn(result.message)
+            self.output_fn(self.palette.warning(f"Avertissement IA : {result.warning}"))
+        self.output_fn(self.palette.light(result.message))
 
     def _handle_command(self, command: str) -> bool:
         if command in {"/quitter", "/exit"}:
@@ -68,18 +154,19 @@ class TerminalIA:
             )
         elif command == "/nouveau":
             self.agent.reset()
-            self.output_fn("Nouvelle conversation : le contexte a été effacé.")
+            self.output_fn(self.palette.muted("Nouvelle conversation : le contexte a été effacé."))
         elif command == "/mode":
             self._show_mode()
         else:
-            self.output_fn("Commande inconnue. Tape /aide pour voir les commandes.")
+            self.output_fn(self.palette.muted("Commande inconnue. Tape /aide pour voir les commandes."))
         return True
 
     def run(self) -> int:
         self._show_welcome()
         while True:
             try:
-                text = self.input_fn("\nios-ia > ").strip()
+                self.output_fn("")
+                text = self._ask("ios-ia > ").strip()
                 if not text:
                     continue
                 if text.startswith("/"):
@@ -89,11 +176,13 @@ class TerminalIA:
                 result = self.agent.handle(text, confirm=self._confirm)
                 used = getattr(self.agent.planner, "last_used", None)
                 if used and not result.warning:
-                    self.output_fn(f"[cerveau : {used}]")
+                    self.output_fn(self.palette.muted(f"[cerveau : {used}]"))
                 self._print_result(result)
             except KeyboardInterrupt:
-                self.output_fn("\nInterruption. Tape /quitter pour fermer le terminal.")
+                self.output_fn(self.palette.muted(
+                    "\nInterruption. Tape /quitter pour fermer le terminal."
+                ))
             except EOFError:
-                self.output_fn("\nFin du terminal IA.")
+                self.output_fn(self.palette.muted("\nFin du terminal IA."))
                 break
         return 0

@@ -103,5 +103,19 @@ class TerminalTests(unittest.TestCase):
         self.assertTrue(any("Simulation : ouverture" in line for line in self.outputs))
 
 
+class PaletteTests(unittest.TestCase):
+    def test_orange_codes_when_enabled(self):
+        from ios_ia.terminal import Palette
+
+        self.assertIn("38;2;255;122;0", Palette(True).accent("ios-ia"))
+        self.assertIn("38;2;255;178;91", Palette(True).light("Salut"))
+
+    def test_plain_text_when_disabled(self):
+        from ios_ia.terminal import Palette
+
+        self.assertEqual(Palette(False).accent("ios-ia"), "ios-ia")
+        self.assertEqual(Palette(False).prompt("ios-ia > "), "ios-ia > ")
+
+
 if __name__ == "__main__":
     unittest.main()
