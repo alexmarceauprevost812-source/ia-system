@@ -7,6 +7,7 @@ from ios_ia.actions import ActionBroker
 from ios_ia.agent import Agent
 from ios_ia.models import ActionRequest
 from ios_ia.planners import OllamaPlanner, PlanningError
+from ios_ia.service import SystemService
 
 
 class BrokenPlanner:
@@ -18,7 +19,7 @@ class AgentTests(unittest.TestCase):
     def test_offline_fallback_is_explicit(self):
         with tempfile.TemporaryDirectory() as directory:
             broker = ActionBroker(root=Path(directory))
-            agent = Agent(planner=BrokenPlanner(), broker=broker)
+            agent = Agent(planner=BrokenPlanner(), service=SystemService(broker=broker))
             result = agent.handle("Liste les fichiers")
             self.assertTrue(result.ok)
             self.assertEqual(result.warning, "IA indisponible pour le test")
@@ -26,7 +27,7 @@ class AgentTests(unittest.TestCase):
     def test_general_conversation_reports_ai_unavailability(self):
         with tempfile.TemporaryDirectory() as directory:
             broker = ActionBroker(root=Path(directory))
-            agent = Agent(planner=BrokenPlanner(), broker=broker)
+            agent = Agent(planner=BrokenPlanner(), service=SystemService(broker=broker))
             result = agent.handle("Bonjour, comment vas-tu ?")
             self.assertTrue(result.ok)
             self.assertIn("moteur hors ligne", result.message)
@@ -39,7 +40,7 @@ class AgentTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             broker = ActionBroker(root=Path(directory), execute=True)
-            agent = Agent(planner=OpenPlanner(), broker=broker)
+            agent = Agent(planner=OpenPlanner(), service=SystemService(broker=broker))
             with patch("ios_ia.actions.subprocess.Popen") as popen:
                 result = agent.handle("Ouvre Firefox", confirm=lambda request: False)
             self.assertTrue(result.data["cancelled"])
@@ -48,7 +49,7 @@ class AgentTests(unittest.TestCase):
     def test_reset_clears_ollama_history(self):
         planner = OllamaPlanner()
         planner.history = [{"role": "user", "content": "Bonjour"}]
-        agent = Agent(planner=planner, broker=ActionBroker())
+        agent = Agent(planner=planner, service=SystemService(broker=ActionBroker()))
         agent.reset()
         self.assertEqual(planner.history, [])
 

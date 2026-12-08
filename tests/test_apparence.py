@@ -149,7 +149,7 @@ class TerminalThemeTests(unittest.TestCase):
         answers = iter(["Mets le thème vert", "/quitter"])
         outputs = []
         terminal = TerminalIA(
-            Agent(RuleBasedPlanner(), broker=broker),
+            Agent(RuleBasedPlanner(), service=SystemService(broker=broker)),
             input_fn=lambda _: next(answers),
             output_fn=outputs.append,
             palette=Palette(True),

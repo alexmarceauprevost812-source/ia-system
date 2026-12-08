@@ -1,24 +1,21 @@
-"""Orchestration de l'IA et du service système."""
+"""Orchestration de l'IA, volontairement privée de tout courtier d'actions."""
 
 from __future__ import annotations
 
-from .actions import ActionBroker
 from .models import ActionResult
 from .planners import PlanningError, RuleBasedPlanner
-from .service import SystemService
 
 
 class Agent:
-    def __init__(
-        self,
-        planner,
-        broker: ActionBroker | None = None,
-        fallback=None,
-        service: SystemService | None = None,
-    ) -> None:
+    """Produit des intentions et les transmet à un service injecté.
+
+    En utilisation normale, ``service`` est un ``ServiceClient`` : l'IA et son
+    orchestrateur ne possèdent ni ``ActionBroker`` ni ``SystemService`` local.
+    """
+
+    def __init__(self, planner, service, fallback=None) -> None:
         self.planner = planner
-        self.service = service or SystemService(broker=broker)
-        self.broker = self.service.broker
+        self.service = service
         self.fallback = fallback if fallback is not None else RuleBasedPlanner()
 
     def reset(self) -> None:
@@ -27,6 +24,11 @@ class Agent:
         reset = getattr(self.planner, "reset", None)
         if callable(reset):
             reset()
+
+    def close(self) -> None:
+        close = getattr(self.service, "close", None)
+        if callable(close):
+            close()
 
     def _brain_name(self) -> str:
         used = getattr(self.planner, "last_used", None)

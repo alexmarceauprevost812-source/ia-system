@@ -8,6 +8,8 @@ Le terminal interactif est le moyen le plus simple de découvrir ios-ia. Il util
 ios-ia
 ```
 
+Le terminal démarre automatiquement `ios-ia-service` et lui parle en JSONL. Il ne détient pas de courtier d’actions local. Les confirmations sont demandées par le service puis relayées au terminal, ce qui empêche l’IA de s’accorder elle-même une action.
+
 Tu peux ensuite écrire naturellement :
 
 ```text

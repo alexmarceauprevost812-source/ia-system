@@ -7,13 +7,10 @@ import os
 import sys
 
 from . import __version__
-from .actions import ActionBroker
 from .agent import Agent
-from .apparence import AppearanceStore
-from .journal import journal_from_path
 from .models import ActionRequest
 from .planners import ClaudePlanner, HybridPlanner, OllamaPlanner, RuleBasedPlanner
-from .service import SystemService
+from .service_client import ServiceClient, ServiceError
 from .terminal import TerminalIA
 
 
@@ -57,6 +54,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.getenv("IOS_IA_JOURNAL"),
         help="fichier JSONL du journal des actions, ou :memory:",
     )
+    parser.add_argument(
+        "--permissions",
+        default=os.getenv("IOS_IA_PERMISSIONS"),
+        help="fichier JSON des permissions, créé avec les défauts si absent",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     return parser
 
@@ -85,15 +87,12 @@ def model_label(args: argparse.Namespace) -> str | None:
 
 def create_agent(args: argparse.Namespace) -> Agent:
     planner = create_planner(args)
-    broker = ActionBroker(
+    service = ServiceClient(
         execute=args.execute,
+        journal=args.journal,
+        permissions=args.permissions,
         provider=args.provider,
         model=model_label(args),
-        appearance=AppearanceStore(),
-    )
-    service = SystemService(
-        broker=broker,
-        journal=journal_from_path(args.journal),
     )
     return Agent(planner=planner, service=service)
 
@@ -114,17 +113,24 @@ def confirm_action(request: ActionRequest) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if not args.request:
-        return TerminalIA(create_agent(args)).run()
-    text = " ".join(args.request).strip()
-    if not text:
-        parser.error("la demande ne peut pas être vide")
-    agent = create_agent(args)
-    result = agent.handle(text, confirm=confirm_action if args.execute else None)
-    used = getattr(agent.planner, "last_used", None)
-    if used and not result.warning:
-        print(f"[cerveau : {used}]", file=sys.stderr)
-    if result.warning:
-        print(f"Avertissement IA : {result.warning}", file=sys.stderr)
-    print(result.message)
-    return 0 if result.ok else 1
+    try:
+        agent = create_agent(args)
+    except ServiceError as exc:
+        print(f"Impossible d'utiliser le service système : {exc}", file=sys.stderr)
+        return 1
+    try:
+        if not args.request:
+            return TerminalIA(agent).run()
+        text = " ".join(args.request).strip()
+        if not text:
+            parser.error("la demande ne peut pas être vide")
+        result = agent.handle(text, confirm=confirm_action if args.execute else None)
+        used = getattr(agent.planner, "last_used", None)
+        if used and not result.warning:
+            print(f"[cerveau : {used}]", file=sys.stderr)
+        if result.warning:
+            print(f"Avertissement IA : {result.warning}", file=sys.stderr)
+        print(result.message)
+        return 0 if result.ok else 1
+    finally:
+        agent.close()

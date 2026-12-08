@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from enum import Enum
+import json
+from pathlib import Path
+
+from .apparence import default_config_dir
 
 
 class Permission(str, Enum):
@@ -28,13 +32,79 @@ DEFAULT_PERMISSIONS = {
 SIDE_EFFECT_ACTIONS = frozenset({"open_application", "set_wallpaper"})
 
 
-class PermissionPolicy:
-    """Politique restrictive : toute action inconnue est refusée."""
+def default_permissions_path() -> Path:
+    """Emplacement lisible de la politique, sans dépendre du dossier courant."""
 
-    def __init__(self, overrides: dict[str, Permission | str] | None = None) -> None:
-        self._permissions = dict(DEFAULT_PERMISSIONS)
+    return default_config_dir() / "permissions.json"
+
+
+def _defaults_as_json() -> dict[str, str]:
+    return {action: permission.value for action, permission in DEFAULT_PERMISSIONS.items()}
+
+
+class PermissionPolicy:
+    """Politique restrictive : toute action absente est toujours refusée."""
+
+    def __init__(
+        self,
+        overrides: dict[str, Permission | str] | None = None,
+        *,
+        include_defaults: bool = True,
+        path: Path | str | None = None,
+    ) -> None:
+        self.path = Path(path).expanduser() if path is not None else None
+        self._permissions = dict(DEFAULT_PERMISSIONS) if include_defaults else {}
         for action, permission in (overrides or {}).items():
             self._permissions[action] = Permission(permission)
+
+    @classmethod
+    def from_file(cls, path: Path | str | None = None) -> "PermissionPolicy":
+        """Charge le JSON utilisateur, ou crée le fichier de politique par défaut.
+
+        Un fichier existant n'est jamais fusionné avec les valeurs par défaut :
+        retirer une action du fichier la rend donc refusée, comme attendu.
+        """
+
+        policy_path = Path(path).expanduser() if path is not None else default_permissions_path()
+        if not policy_path.exists():
+            cls._write_default(policy_path)
+        try:
+            data = json.loads(policy_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Permissions illisibles dans {policy_path} : {exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"Permissions invalides dans {policy_path} : un objet JSON est requis.")
+        loaded: dict[str, Permission] = {}
+        for action, permission in data.items():
+            if not isinstance(action, str) or not action or action != action.strip():
+                raise ValueError(f"Nom d'action invalide dans {policy_path}.")
+            try:
+                loaded[action] = Permission(permission)
+            except ValueError as exc:
+                choices = ", ".join(item.value for item in Permission)
+                raise ValueError(
+                    f"Permission invalide pour {action!r} dans {policy_path}. "
+                    f"Valeurs acceptées : {choices}."
+                ) from exc
+        # include_defaults=False est essentiel : une omission vaut refus.
+        return cls(loaded, include_defaults=False, path=policy_path)
+
+    @staticmethod
+    def _write_default(path: Path) -> None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8", newline="\n") as stream:
+                json.dump(_defaults_as_json(), stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+            try:
+                path.chmod(0o600)
+            except OSError:
+                pass
+        except FileExistsError:
+            # Un autre service vient de créer le fichier : il sera relu.
+            pass
+        except OSError as exc:
+            raise ValueError(f"Impossible de créer {path} : {exc}") from exc
 
     def for_action(self, action: str) -> Permission:
         return self._permissions.get(action, Permission.DENY)

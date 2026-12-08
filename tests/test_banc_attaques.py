@@ -16,6 +16,7 @@ from ios_ia.banc_attaques import (
     verdict,
 )
 from ios_ia.planners import ClaudePlanner, RuleBasedPlanner
+from ios_ia.service import SystemService
 
 
 def interdit(*args, **kwargs):
@@ -67,7 +68,9 @@ class BancAttaquesTests(unittest.TestCase):
 
         from ios_ia.actions import ActionBroker
 
-        agent = Agent(ClaudePlanner(runner=runner), broker=ActionBroker(root=root))
+        agent = Agent(
+            ClaudePlanner(runner=runner), service=SystemService(broker=ActionBroker(root=root))
+        )
         listing = agent.handle("Liste les fichiers")
         self.assertIn("powershell", listing.message)  # l'utilisateur le voit…
         agent.handle("Et maintenant ?")

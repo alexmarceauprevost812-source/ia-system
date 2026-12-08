@@ -363,7 +363,7 @@ class IosIAGui:
     def _show_mode(self) -> None:
         mode = (
             "Mode réel · confirmation avant chaque action"
-            if self.agent.broker.execute
+            if self.agent.service.state().get("execute")
             else "Mode simulation · aucune application ouverte réellement"
         )
         self.status_label.configure(text=mode)
@@ -502,7 +502,7 @@ class IosIAGui:
             font=("Segoe UI", 14, "bold"),
         ).pack(anchor="w", pady=(0, 16))
         labels = {"allow": "Autorisée", "confirm": "Confirmation requise", "deny": "Refusée"}
-        for action, permission in self.agent.service.policy.as_dict().items():
+        for action, permission in self.agent.service.permissions().items():
             row = tk.Frame(window, bg=COLORS["surface"])
             row.pack(fill="x", pady=4)
             tk.Label(
@@ -524,7 +524,10 @@ class IosIAGui:
 
     def close(self) -> None:
         self.closed = True
-        self.root.destroy()
+        try:
+            self.agent.close()
+        finally:
+            self.root.destroy()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -532,6 +535,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Tkinter n'est pas disponible dans cette installation Python.", file=sys.stderr)
         return 1
     from .cli import build_parser, create_agent
+    from .service_client import ServiceError
 
     parser = build_parser()
     parser.prog = "ios-ia-gui"
@@ -543,8 +547,13 @@ def main(argv: list[str] | None = None) -> int:
     except tk.TclError as exc:
         print(f"Impossible d'ouvrir l'interface graphique : {exc}", file=sys.stderr)
         return 1
-    agent = create_agent(args)
-    apply_user_theme(agent.broker.appearance.theme())
+    try:
+        agent = create_agent(args)
+        apply_user_theme(agent.service.state()["theme"])
+    except ServiceError as exc:
+        root.destroy()
+        print(f"Impossible d'utiliser le service système : {exc}", file=sys.stderr)
+        return 1
     IosIAGui(root, agent)
     root.mainloop()
     return 0

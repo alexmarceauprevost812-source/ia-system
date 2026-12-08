@@ -1,5 +1,7 @@
 import contextlib
 import io
+import os
+import tempfile
 import unittest
 from unittest import mock
 from unittest.mock import patch
@@ -8,6 +10,17 @@ from ios_ia.cli import main
 
 
 class CliTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.environment = mock.patch.dict(
+            os.environ, {"IOS_IA_CONFIG_DIR": self.folder.name}
+        )
+        self.environment.start()
+
+    def tearDown(self):
+        self.environment.stop()
+        self.folder.cleanup()
+
     @patch("ios_ia.cli.TerminalIA")
     def test_no_request_opens_interactive_terminal(self, terminal_class):
         terminal_class.return_value.run.return_value = 0

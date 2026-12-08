@@ -16,6 +16,8 @@ ios-ia-gui --provider hybride
 
 L’ordre reste **Claude → Ollama → règles hors ligne**. Sans sélection explicite de `claude` ou `hybride`, Ollama reste le fournisseur par défaut.
 
+La fenêtre démarre un processus `ios-ia-service` distinct et ne possède aucun courtier d’actions local. Les intentions, le journal et les permissions transitent en JSONL. Lors d’une action réelle, c’est le service qui réclame la confirmation affichée par la fenêtre ; la fermeture de l’interface ferme aussi son processus système.
+
 ## Fonctions de la fenêtre
 
 - Conversation en langage naturel avec réponses calculées en arrière-plan.

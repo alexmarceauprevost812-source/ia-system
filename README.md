@@ -21,8 +21,10 @@ Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose 
 - Indicateur du cerveau actif : Claude en orange, Ollama en bleu ciel.
 - Confirmation graphique des actions sensibles et journal visible.
 - Fonds unis temporaires en attendant les images définitives.
-- Service système autonome `ios-ia-service`, indépendant de l’IA et des interfaces.
-- Permissions par action : autorisation, confirmation ou refus.
+- Processus système séparé `ios-ia-service`, utilisé obligatoirement par le terminal et l’interface via JSONL.
+- Confirmation humaine relayée par le service : l’IA ne peut pas s’auto-accorder une action.
+- Permissions lisibles dans `permissions.json`, avec refus de toute action absente.
+- Applications autorisées par système, dont Notepad, Explorateur, Edge et Code sous Windows, sans chemin ni argument venant de l’IA.
 - Journal JSONL consultable avec `/journal`, sans contenu des conversations.
 - Politique visible avec `/permissions`.
 - Terminal interactif guidé en orange, lancé avec la commande `ios-ia`.
@@ -126,6 +128,7 @@ L’IA locale reste le choix par défaut : rien n’est envoyé au cloud sans qu
 | `--ollama-url` | `IOS_IA_OLLAMA_URL` | `http://127.0.0.1:11434` |
 | `--execute` | — | `false` |
 | `--journal` | `IOS_IA_JOURNAL` | Fichier utilisateur `ios-ia/actions.jsonl` |
+| `--permissions` | `IOS_IA_PERMISSIONS` | Fichier utilisateur `ios-ia/permissions.json` |
 
 ## Architecture cible
 
@@ -134,15 +137,18 @@ Interface noire et orange
           │
           ▼
  Orchestrateur IA ─────► Claude (option) puis modèle local Ollama
+          │ intentions seulement
+          ▼
+ Client JSONL
+          │ stdin / stdout
+          ▼
+ Processus ios-ia-service ─────► Journal JSONL signé des actions
           │
           ▼
- Service système ─────► Journal JSONL des actions
+ Fichier permissions.json et confirmation humaine
           │
           ▼
- Permissions par action et confirmation
-          │
-          ▼
- Courtier d’actions et applications autorisées
+ Courtier d’actions et applications autorisées par système
           │
           ▼
  Applications, fichiers et réglages système

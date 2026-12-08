@@ -24,6 +24,26 @@ class SystemService:
     def recent_actions(self, limit: int = 10) -> list[dict]:
         return self.journal.recent(limit)
 
+    def state(self) -> dict:
+        """État non sensible, exposé de la même façon en direct et en JSONL."""
+
+        return {
+            "execute": self.broker.execute,
+            "provider": self.broker.provider,
+            "model": self.broker.model,
+            "root": str(self.broker.root),
+            "theme": self.broker.appearance.theme(),
+            "system": self.broker.system,
+            "permissions_path": str(self.policy.path) if self.policy.path else None,
+        }
+
+    def permissions(self) -> dict[str, str]:
+        return self.policy.as_dict()
+
+    def verify_journal(self) -> tuple[bool, str] | None:
+        verify = getattr(self.journal, "verify", None)
+        return verify() if callable(verify) else None
+
     def dispatch(
         self,
         request: ActionRequest,

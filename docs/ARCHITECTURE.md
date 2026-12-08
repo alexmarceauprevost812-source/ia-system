@@ -8,14 +8,16 @@ Construire par couches un environnement Linux dont l’IA locale est l’interfa
 
 ```mermaid
 flowchart TD
-    UI[Terminal ou future interface] --> Agent[Orchestrateur IA]
+    UI[Terminal ou interface graphique] --> Agent[Orchestrateur IA sans courtier]
     Agent --> Claude[Claude optionnel]
     Agent --> Ollama[Ollama / modèle local]
-    Agent --> Service[Service système]
-    Service --> Policy[Permissions par action]
-    Service --> Journal[Journal JSONL]
+    Agent --> Client[Client JSONL]
+    Client <-->|stdin / stdout| Process[Processus ios-ia-service]
+    Process --> Service[SystemService]
+    Service --> Policy[permissions.json]
+    Service --> Journal[Journal JSONL signé]
     Policy --> Broker[Courtier d’actions]
-    Broker --> Apps[Applications autorisées]
+    Broker --> Apps[Applications autorisées par système]
     Broker --> Files[Fichiers confinés]
     Broker --> Settings[Réglages]
 ```
@@ -24,7 +26,7 @@ flowchart TD
 
 ### Interface graphique et terminal
 
-La fenêtre Tkinter et le terminal partagent le même agent et le même service. L’interface graphique exécute les demandes IA dans un fil d’arrière-plan et revient au fil principal pour les confirmations et les mises à jour visuelles. Claude est affiché en orange et Ollama en bleu ciel. Les fonds unis sont provisoires.
+La fenêtre Tkinter et le terminal partagent le même type d’agent et un client JSONL, mais chaque session démarre son propre processus `ios-ia-service`. Ils ne construisent pas de `SystemService` local et ne possèdent pas de courtier d’actions. L’interface graphique exécute les demandes IA dans un fil d’arrière-plan et revient au fil principal pour les confirmations et les mises à jour visuelles. Claude est affiché en orange et Ollama en bleu ciel.
 
 Le terminal guide l’utilisateur, conserve le contexte de la session et affiche les erreurs du modèle. Les commandes commençant par `/` sont locales et ne sont jamais envoyées à l’IA. En mode réel, une confirmation humaine précède chaque action avec effet de bord.
 
@@ -42,7 +44,7 @@ Un interpréteur limité reconnaît quelques demandes simples lorsque le modèle
 
 ### Service système et permissions
 
-`SystemService` est le point d’entrée unique des actions. Il ne dépend ni des cerveaux IA ni du terminal. Sa politique autorise les opérations sûres, exige une confirmation pour les opérations sensibles et refuse toute action inconnue. La commande `ios-ia-service` expose également ce service dans un processus JSONL séparé.
+`SystemService` vit uniquement dans le processus `ios-ia-service` pour les interfaces utilisateur. Il ne dépend d’aucun cerveau IA. Le client JSONL transmet les intentions, les demandes de lecture et les réponses de confirmation. La politique est chargée depuis `permissions.json` : autorisation, confirmation ou refus, avec refus systématique de toute action absente. Le service émet lui-même la demande de confirmation ; un prétendu accord inclus dans la requête initiale est ignoré.
 
 ### Journal des actions
 
@@ -58,6 +60,8 @@ Le courtier exécute uniquement les opérations techniques validées par le serv
 | `list_files` | Lire un dossier confiné | Immédiate |
 | `show_settings` | Afficher la configuration non sensible | Immédiate |
 | `open_application` | Ouvrir une application autorisée | Simulée |
+
+Les applications ont des listes distinctes sous Linux et Windows. Le courtier accepte uniquement un nom exact de la liste courante et ne transmet jamais de chemin ou d’argument fourni par l’IA.
 
 ## Architecture système visée
 

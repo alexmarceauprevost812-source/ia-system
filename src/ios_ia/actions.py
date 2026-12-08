@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import platform
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,12 +24,24 @@ from .models import ActionRequest, ActionResult
 class ActionBroker:
     """Valide et exécute un ensemble volontairement réduit d'actions."""
 
-    ALLOWED_APPLICATIONS = {
-        "firefox": "firefox",
-        "code": "code",
-        "gedit": "gedit",
-        "kate": "kate",
+    ALLOWED_APPLICATIONS_BY_SYSTEM = {
+        "linux": {
+            "firefox": "firefox",
+            "code": "code",
+            "gedit": "gedit",
+            "kate": "kate",
+        },
+        "windows": {
+            "notepad": "notepad.exe",
+            "explorer": "explorer.exe",
+            "edge": "msedge.exe",
+            "code": "code",
+            "firefox": "firefox.exe",
+        },
     }
+    # Compatibilité avec les anciennes importations ; l'exécution utilise la
+    # liste du système courant, jamais cette liste Linux directement.
+    ALLOWED_APPLICATIONS = ALLOWED_APPLICATIONS_BY_SYSTEM["linux"]
     MAX_FILES = 50
 
     def __init__(
@@ -39,11 +52,16 @@ class ActionBroker:
         model: str | None = "llama3.2:3b",
         appearance: AppearanceStore | None = None,
         wallpaper_applier=None,
+        system: str | None = None,
     ) -> None:
         self.root = Path(root or Path.cwd()).resolve()
         self.execute = execute
         self.provider = provider
         self.model = model
+        self.system = (system or platform.system()).lower()
+        self.allowed_applications = self.ALLOWED_APPLICATIONS_BY_SYSTEM.get(
+            self.system, {}
+        )
         self.appearance = appearance if appearance is not None else MemoryAppearanceStore()
         self.wallpaper_applier = wallpaper_applier or apply_wallpaper
 
@@ -77,13 +95,21 @@ class ActionBroker:
     def _open_application(
         self, arguments: dict[str, Any], execute: bool | None = None
     ) -> ActionResult:
+        if set(arguments) != {"name"}:
+            return ActionResult.refusal(
+                "Ouverture refusée : seul un nom d'application, sans argument, est accepté."
+            )
         name = arguments.get("name")
         if not isinstance(name, str):
             return ActionResult(False, "Le nom de l'application est invalide.")
         name = name.lower().strip()
-        command = self.ALLOWED_APPLICATIONS.get(name)
+        if not name or any(separator in name for separator in ("/", "\\", ":")):
+            return ActionResult.refusal(
+                "Ouverture refusée : les chemins et commandes ne sont pas acceptés."
+            )
+        command = self.allowed_applications.get(name)
         if command is None:
-            allowed = ", ".join(sorted(self.ALLOWED_APPLICATIONS))
+            allowed = ", ".join(sorted(self.allowed_applications)) or "aucune"
             return ActionResult.refusal(
                 f"Application refusée : {name!r}. Applications autorisées : {allowed}."
             )

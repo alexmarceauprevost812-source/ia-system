@@ -110,9 +110,9 @@ class TerminalIA:
         self._sync_theme()
 
     def _sync_theme(self) -> None:
-        appearance = getattr(self.agent.broker, "appearance", None)
-        if appearance is not None:
-            self.palette.use_theme(appearance.theme())
+        theme = self.agent.service.state().get("theme")
+        if isinstance(theme, str):
+            self.palette.use_theme(theme)
 
     def _ask(self, question: str) -> str:
         try:
@@ -153,7 +153,7 @@ class TerminalIA:
         ))
 
     def _show_mode(self) -> None:
-        if self.agent.broker.execute:
+        if self.agent.service.state().get("execute"):
             self.output_fn(self.palette.muted(
                 "Mode : exécution réelle avec confirmation avant chaque action."
             ))
@@ -190,9 +190,9 @@ class TerminalIA:
         if not events:
             self.output_fn(self.palette.muted("Aucune action système journalisée."))
             return
-        verify = getattr(self.agent.service.journal, "verify", None)
-        if callable(verify):
-            intact, explanation = verify()
+        verify = self.agent.service.verify_journal()
+        if verify is not None:
+            intact, explanation = verify
             paint = self.palette.muted if intact else self.palette.warning
             self.output_fn(paint(("✔ " if intact else "⚠ ") + explanation))
         for event in reversed(events):
@@ -212,7 +212,7 @@ class TerminalIA:
             "confirm": "confirmation requise",
             "deny": "refusée",
         }
-        for action, permission in self.agent.service.policy.as_dict().items():
+        for action, permission in self.agent.service.permissions().items():
             self.output_fn(
                 self.palette.muted(f"{action} : {labels.get(permission, permission)}")
             )
