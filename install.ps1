@@ -44,6 +44,7 @@ $Bin     = Join-Path $Base "bin"
 $Menu    = Join-Path ([Environment]::GetFolderPath("Programs")) "ios-ia.lnk"
 $MenuIlot = Join-Path ([Environment]::GetFolderPath("Programs")) "ios-ia (ilot).lnk"
 $Demarre = Join-Path ([Environment]::GetFolderPath("Startup")) "ios-ia (ilot).lnk"
+$Bureau  = Join-Path ([Environment]::GetFolderPath("Desktop")) "ios-ia.lnk"
 
 function Titre($t) { Write-Host "`n» $t" -ForegroundColor DarkYellow }
 function Ok($t)    { Write-Host "  ✓ $t" -ForegroundColor Green }
@@ -60,7 +61,7 @@ if ($Desinstaller) {
     if ($ok -notmatch '^(o|oui|y|yes)$') { Info "Rien n'a été changé."; return }
     Get-Process pythonw, python -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -like "$Venv*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-    foreach ($f in @($Menu, $MenuIlot, $Demarre)) { if (Test-Path $f) { Remove-Item $f -Force } }
+    foreach ($f in @($Menu, $MenuIlot, $Demarre, $Bureau)) { if (Test-Path $f) { Remove-Item $f -Force } }
     $chemin = [Environment]::GetEnvironmentVariable("Path", "User")
     if ($chemin) {
         $nouveau = ($chemin -split ';' | Where-Object { $_ -and ($_ -ne $Bin) }) -join ';'
@@ -164,7 +165,18 @@ Ok "ios-ia installé dans $Base"
 
 # --- 4. Menu Démarrer, îlot au démarrage, commande « ios-ia » ----------------
 Titre "Raccourcis"
-$Icone = Join-Path $App "src\ios_ia\icones\ios-ia.ico"
+# L'icône est copiée sous un nom qui change avec son contenu : Windows garde les
+# icônes en mémoire par chemin, alors un nouveau logo prend un nouveau nom.
+$Source = Join-Path $App "src\ios_ia\icones\ios-ia.ico"
+$Icone = $Source
+if (Test-Path $Source) {
+    $empreinte = (Get-FileHash $Source -Algorithm SHA256).Hash.Substring(0, 8).ToLower()
+    $Icone = Join-Path $Base "ios-ia-$empreinte.ico"
+    if (-not (Test-Path $Icone)) {
+        Get-ChildItem $Base -Filter "ios-ia-*.ico" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        Copy-Item $Source $Icone -Force
+    }
+}
 $Shell = New-Object -ComObject WScript.Shell
 function Raccourci($fichier, $arguments, $description, $touche = "") {
     $l = $Shell.CreateShortcut($fichier)
@@ -179,6 +191,8 @@ function Raccourci($fichier, $arguments, $description, $touche = "") {
 # --execute : les actions sont réelles, mais chaque action sensible demande ta permission.
 Raccourci $Menu "-m ios_ia.gui --provider hybride --execute" "ios-ia — ton ordi, avec l'IA au centre"
 Ok "ios-ia est dans le menu Démarrer"
+Raccourci $Bureau "-m ios_ia.gui --provider hybride --execute" "ios-ia — ton ordi, avec l'IA au centre"
+Ok "ios-ia est sur le bureau, avec son logo"
 if (-not $SansIlot) {
     Raccourci $Demarre "-m ios_ia.gui --provider hybride --execute --ilot" "L'îlot ios-ia, en haut au centre"
     Ok "L'îlot ios-ia s'ouvrira au démarrage de Windows"
@@ -199,6 +213,9 @@ if (($chemin -split ';') -notcontains $Bin) {
     [Environment]::SetEnvironmentVariable("Path", ($chemin.TrimEnd(';') + ";" + $Bin).TrimStart(';'), "User")
 }
 Ok "Commandes « ios-ia » et « ios-ia-maj » (dans un nouveau terminal)"
+
+# Demande à Windows de relire les icônes (sinon l'ancien logo reste jusqu'au redémarrage).
+try { Start-Process "ie4uinit.exe" -ArgumentList "-show" -WindowStyle Hidden -ErrorAction Stop } catch { }
 
 # --- Le cerveau -------------------------------------------------------------
 Titre "Cerveau de l'IA"
