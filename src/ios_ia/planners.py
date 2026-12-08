@@ -1,0 +1,152 @@
+"""Planificateurs d'intentions : Ollama par défaut, règles en secours."""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from .models import ActionRequest
+
+
+class PlanningError(RuntimeError):
+    """Le fournisseur d'IA n'a pas produit de plan exploitable."""
+
+
+SYSTEM_PROMPT = """Tu es le planificateur du système ios-ia.
+Réponds uniquement avec un objet JSON valide, sans Markdown ni explication.
+Format : {"action": "nom", "arguments": {...}}.
+
+Actions disponibles :
+- respond : répondre à une question ou converser.
+  arguments : {"message": "réponse en français"}
+- open_application : ouvrir une application autorisée.
+  arguments : {"name": "firefox", "code", "gedit" ou "kate"}
+- list_files : lister un dossier situé dans le dossier de travail.
+  arguments : {"path": "."}
+- show_settings : afficher la configuration non sensible.
+  arguments : {}
+
+Choisis une seule action. N'invente aucune autre action ou application.
+Pour une demande ambiguë ou une conversation générale, utilise respond.
+N'ajoute jamais de commande shell, de code ou de champ supplémentaire.
+"""
+
+
+def extract_json_object(text: str) -> dict[str, Any]:
+    """Extrait un objet JSON même si le modèle ajoute du texte autour."""
+
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        raise PlanningError("La réponse de l'IA ne contient pas d'objet JSON.")
+    try:
+        value = json.loads(text[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise PlanningError("La réponse de l'IA contient un JSON invalide.") from exc
+    if not isinstance(value, dict):
+        raise PlanningError("La réponse de l'IA n'est pas un objet JSON.")
+    return value
+
+
+def request_from_json(text: str) -> ActionRequest:
+    """Valide la forme générale d'une intention produite par un modèle."""
+
+    value = extract_json_object(text)
+    name = value.get("action")
+    arguments = value.get("arguments", {})
+    if not isinstance(name, str) or not name.strip():
+        raise PlanningError("L'action de l'IA est absente ou invalide.")
+    if not isinstance(arguments, dict):
+        raise PlanningError("Les arguments de l'IA doivent former un objet.")
+    return ActionRequest(name=name.strip(), arguments=arguments)
+
+
+class OllamaPlanner:
+    """Transforme une demande en intention au moyen d'un modèle Ollama local."""
+
+    def __init__(
+        self,
+        model: str = "llama3.2:3b",
+        base_url: str = "http://127.0.0.1:11434",
+        timeout: float = 30,
+    ) -> None:
+        self.model = model
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+
+    def plan(self, text: str) -> ActionRequest:
+        payload = {
+            "model": self.model,
+            "stream": False,
+            "format": "json",
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": text},
+            ],
+            "options": {"temperature": 0.1},
+        }
+        request = Request(
+            f"{self.base_url}/api/chat",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            content = data["message"]["content"]
+        except HTTPError as exc:
+            raise PlanningError(
+                f"Ollama a refusé la requête (HTTP {exc.code}). "
+                f"Vérifie que le modèle {self.model!r} est installé."
+            ) from exc
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            raise PlanningError(
+                "Ollama est inaccessible. Lance 'ollama serve', installe le modèle "
+                f"{self.model!r}, puis réessaie."
+            ) from exc
+        except (KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise PlanningError("Ollama a renvoyé une réponse inattendue.") from exc
+        if not isinstance(content, str):
+            raise PlanningError("Le contenu renvoyé par Ollama est invalide.")
+        return request_from_json(content)
+
+
+class RuleBasedPlanner:
+    """Secours hors ligne volontairement limité à quelques commandes."""
+
+    @staticmethod
+    def _normalize(text: str) -> str:
+        decomposed = unicodedata.normalize("NFKD", text.lower())
+        return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+    def plan(self, text: str) -> ActionRequest:
+        normalized = self._normalize(text).strip()
+        open_match = re.search(
+            r"(?:ouvre|ouvrir|lance|lancer)(?:\s+(?:l[' ]application|application))?\s+([\w.-]+)",
+            normalized,
+        )
+        if open_match:
+            return ActionRequest(
+                "open_application", {"name": open_match.group(1)}
+            )
+        if "fichier" in normalized and any(
+            verb in normalized for verb in ("liste", "affiche", "montre")
+        ):
+            return ActionRequest("list_files", {"path": "."})
+        if "parametre" in normalized or "configuration" in normalized:
+            return ActionRequest("show_settings")
+        return ActionRequest(
+            "respond",
+            {
+                "message": (
+                    "Le moteur hors ligne ne comprend que l'ouverture d'une application, "
+                    "la liste des fichiers et l'affichage des paramètres. Lance Ollama "
+                    "pour une conversation complète."
+                )
+            },
+        )
