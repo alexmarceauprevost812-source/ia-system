@@ -154,6 +154,7 @@ def greeting(now, name: str = "") -> str:
 # passer par l'IA (instantané, et ça marche même hors ligne). Le service applique
 # les mêmes permissions et confirmations qu'une demande écrite.
 QUICK_ACTIONS = (
+    ("Claude", "open_application", {"name": "claude"}),
     ("Diagnostic", "system_status", {}),
     ("Gros fichiers", "biggest_files", {}),
     ("Ranger", "organize_downloads", {}),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import platform
 import shutil
 import subprocess
@@ -241,6 +242,8 @@ class ActionBroker:
         if not isinstance(name, str):
             return ActionResult(False, "Le nom de l'application est invalide.")
         name = name.lower().strip()
+        if name in {"claude", "claude-code", "claudecode"}:
+            return self._open_claude(name, execute=execute)
         if not name or any(separator in name for separator in ("/", "\\", ":")):
             return ActionResult.refusal(
                 "Ouverture refusée : les chemins et commandes ne sont pas acceptés."
@@ -278,6 +281,38 @@ class ActionBroker:
             f"Ouverture de {name} autorisée.",
             {"application": name, "pid": process.pid, "simulated": False},
         )
+
+    def _open_claude(self, name: str, execute: bool | None = None) -> ActionResult:
+        """« ouvre Claude » : l'application Claude de bureau si elle est installée,
+        sinon claude.ai dans le navigateur. « ouvre Claude Code » : le terminal avec
+        Claude Code. Des chemins et une adresse FIXES — rien ne vient de l'IA."""
+        from . import lanceur
+
+        code = name != "claude"
+        if not (self.execute if execute is None else execute):
+            label = "Claude Code dans le terminal" if code else "Claude"
+            return ActionResult(True, f"Simulation : ouverture de {label}. Ajoute --execute pour l'autoriser.",
+                                {"application": name, "simulated": True})
+        if code:
+            error = lanceur.open_terminal_with(["claude"])
+            return ActionResult(error is None, error or "J'ouvre Claude Code dans le terminal.",
+                                {"application": "claude-code", "simulated": False})
+        app = lanceur.claude_desktop()
+        if app is not None:
+            try:
+                if os.name == "nt":
+                    os.startfile(str(app))  # type: ignore[attr-defined]  # noqa: S606
+                else:
+                    subprocess.Popen([str(app)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
+                                     stderr=subprocess.DEVNULL, start_new_session=True)
+                return ActionResult(True, "J'ouvre l'application Claude.", {"application": "claude", "simulated": False})
+            except OSError:
+                pass
+        import webbrowser
+
+        webbrowser.open("https://claude.ai/new")
+        return ActionResult(True, "J'ouvre Claude dans ton navigateur (claude.ai).",
+                            {"application": "claude", "simulated": False})
 
     def _list_files(self, arguments: dict[str, Any]) -> ActionResult:
         raw_path = arguments.get("path", ".")

@@ -29,7 +29,7 @@ Format : {"action": "nom", "arguments": {...}}.
 Actions disponibles :
 - respond : répondre à une question ou converser.
   arguments : {"message": "réponse en français"}
-- open_application : ouvrir une application autorisée.
+- open_application : ouvrir une application autorisée ; « claude » ouvre l'application Claude (ou claude.ai), « claude-code » ouvre le terminal avec Claude Code.
   arguments : {"name": un nom parmi firefox, code, edge, notepad, explorer, gedit, kate,
               parametres, moniteur, musique, boutique, terminal}
   (le service refuse les applications absentes du système courant)
@@ -418,6 +418,8 @@ class RuleBasedPlanner:
                          r"images?|musiques?|chansons?|fichiers?).*)", normalized)
         if find_match and "telecharg" not in find_match.group(1):
             return ActionRequest("find_files", {"query": find_match.group(1).strip(" ?.!")})
+        if re.search(r"\b(?:ouvre|ouvrir|lance|lancer)\b.*\bclaude\s*code\b", normalized):
+            return ActionRequest("open_application", {"name": "claude-code"})
         open_match = re.search(
             r"(?:ouvre|ouvrir|lance|lancer)(?:\s+(?:l[' ]application|application))?\s+([\w.-]+)",
             normalized,

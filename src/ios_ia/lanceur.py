@@ -427,3 +427,44 @@ def store_app(apps: list | None = None):
     if os.name == "nt":
         return App("ms-windows-store:", "Microsoft Store", "ms-windows-store:", "")
     return None
+
+
+def claude_desktop() -> Path | None:
+    """L'application Claude de bureau, si elle est installée (Windows, macOS, Linux)."""
+
+    candidates = []
+    if os.name == "nt":
+        local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        candidates += [local / "AnthropicClaude" / "claude.exe", local / "Programs" / "Claude" / "Claude.exe"]
+    else:
+        for name in ("claude-desktop", "Claude"):
+            found = shutil.which(name)
+            if found:
+                candidates.append(Path(found))
+        candidates.append(Path("/Applications/Claude.app/Contents/MacOS/Claude"))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def open_terminal_with(argv: list[str]) -> str | None:
+    """Ouvre un terminal qui lance argv (une liste FIXE, jamais du texte de l'IA)."""
+
+    if os.name == "nt":
+        try:
+            subprocess.Popen(["cmd", "/c", "start", "Claude Code", "cmd", "/k", *argv])
+            return None
+        except OSError as exc:
+            return f"Impossible d'ouvrir le terminal : {exc}"
+    program = shutil.which(argv[0]) or str(Path.home() / ".local" / "bin" / argv[0])
+    for name, flag in TERMINALS:
+        path = shutil.which(name)
+        if path:
+            try:
+                subprocess.Popen([path, flag, program, *argv[1:]], start_new_session=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return None
+            except OSError:
+                continue
+    return "Aucun terminal trouvé sur ce système."
