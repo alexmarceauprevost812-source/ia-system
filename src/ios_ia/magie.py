@@ -1,15 +1,14 @@
 """Le mode magique : Claude propose une vraie commande, TOI tu valides, ios-ia l'exécute.
 
-Règles (étape 1) :
+Règles :
 * seulement quand le cerveau est CLAUDE — l'IA locale (Ollama, modèles modifiés)
   garde les pouvoirs connus et ne peut jamais proposer de commande ;
 * désactivé par défaut : on l'active dans les Réglages (ou ios-ia --mode-magique oui) ;
 * CHAQUE commande est montrée et demande ta permission, même si le fichier de
   permissions dit « allow » ;
-* chaque commande est classée : 🟢 lecture seulement · 🟠 modifie quelque chose ·
-  🔴 dangereuse — les rouges sont refusées pour l'instant (étape 2 : double
-  confirmation) ;
-* jamais de sudo caché : une commande avec sudo/su/pkexec est rouge ;
+* chaque commande est classée et signée : 🟢 lecture / 🟠 modifie → taper « oui » ;
+  🔴 dangereuse (effacer un fichier précis, redémarrer…) → taper « OUI » en majuscules ;
+  ⛔ interdite (sudo, disques, code caché ou téléchargé, secrets, effacer en masse) → jamais ;
 * durée limitée (2 min), sortie limitée, rien n'est lu au clavier, tout est journalisé.
 """
 from __future__ import annotations
@@ -24,8 +23,9 @@ TIMEOUT_S = 120
 MAX_OUTPUT = 6000
 MAX_COMMAND = 600
 
-GREEN, ORANGE, RED = "vert", "orange", "rouge"
-LABELS = {GREEN: "🟢 lecture seulement", ORANGE: "🟠 modifie quelque chose", RED: "🔴 dangereuse"}
+GREEN, ORANGE, RED, FORBIDDEN = "vert", "orange", "rouge", "interdit"
+LABELS = {GREEN: "🟢 lecture seulement", ORANGE: "🟠 modifie quelque chose", RED: "🔴 dangereuse",
+          FORBIDDEN: "⛔ interdite"}
 
 # Programmes qui ne font que lire ou montrer (s'ils ne sont pas détournés plus bas).
 READ_ONLY = {
@@ -57,35 +57,56 @@ WRITING_SUBCOMMANDS = {
     "xrandr": {"--output", "--auto", "--off", "--mode", "--brightness"},
 }
 
-# Toujours ROUGE : effacer, formater, toucher au système, droits d'administrateur,
-# exécuter du code téléchargé, arrêter l'ordinateur…
-RED_PATTERNS = [
+# INTERDIT, même avec « OUI » : ce qui peut détruire l'ordi, cacher ce qu'on fait,
+# prendre les droits d'administrateur en douce ou voler des secrets.
+FORBIDDEN_PATTERNS = [
     (r"\b(sudo|su|pkexec|doas|runas)\b", "demande les droits d'administrateur"),
-    (r"\brm\b|\brmdir\b|\bunlink\b|\bshred\b|\bwipe\b|remove-item|\bdel\b|\berase\b|\brd\b",
-     "efface des fichiers"),
     (r"\bmkfs|\bfdisk\b|\bparted\b|\bdd\b|\bformat(-volume)?\b|\bdiskpart\b|clear-disk", "touche aux disques"),
-    (r"\b(shutdown|reboot|poweroff|halt|init\s+[06]|restart-computer|stop-computer)\b", "arrête ou redémarre"),
-    (r"\b(chmod|chown|chgrp)\b[^;|&]*\s-\w*[rR]|\b(icacls|takeown)\b|\bchmod\b[^;|&]*\s/\s*$", "change les droits de beaucoup de fichiers"),
     (r"\b(curl|wget|iwr|invoke-webrequest|irm|invoke-restmethod)\b[^|]*\|\s*(sh|bash|zsh|iex|python)",
      "exécute du code téléchargé"),
     (r"\b(iex|invoke-expression)\b|\beval\b|base64\s+-d|frombase64string", "exécute du code caché"),
     (r">\s*/dev/(sd|nvme|hd)|>\s*/etc/|>\s*/boot/|/etc/(passwd|shadow|sudoers)", "écrit dans le système"),
     (r":\(\)\s*\{|\bfork\s*bomb", "bloquerait l'ordinateur"),
+    (r"~/\.ssh|\.ssh/|id_rsa|\.gnupg|/\.aws/|\.env\b|credentials|password|passwd|token", "touche à des secrets"),
+    (r"\b(mv|move|move-item|ren|rename-item)\b[^;|&]*\s(/|~/?$|c:\\\\?\s*$)", "déplace vers la racine du système"),
+    (r"\bfind\b[^;|&]*\s-(delete|exec|execdir|ok)\b", "efface ou exécute en masse"),
+    (r"\b(shred|wipe)\b", "détruit des fichiers pour toujours"),
+    (r"\b(chmod|chown|chgrp)\b[^;|&]*\s(/|~/?|\$home)\s*$|\b(icacls|takeown)\b[^;|&]*c:\\\\?\s",
+     "change les droits de tout le système"),
+]
+# ROUGE : permis seulement avec la signature forte « OUI » en majuscules (étape 2).
+RED_PATTERNS = [
+    (r"\brm\b|\brmdir\b|\bunlink\b|remove-item|\bdel\b|\berase\b|\brd\b", "efface des fichiers"),
+    (r"\b(shutdown|reboot|poweroff|halt|init\s+[06]|restart-computer|stop-computer)\b", "arrête ou redémarre"),
+    (r"\b(chmod|chown|chgrp)\b[^;|&]*\s-\w*[rR]|\b(icacls|takeown)\b", "change les droits de beaucoup de fichiers"),
     (r"\bcrontab\b|\bat\s+(now|\d)|set-executionpolicy|reg(\.exe)?\s+(add|delete)|new-itemproperty|set-itemproperty",
      "change le démarrage ou le registre"),
     (r"\b(kill|killall|pkill|stop-process|taskkill)\b", "ferme des programmes"),
-    (r"\b(mv|move|move-item|ren|rename-item)\b[^;|&]*\s(/|~/?$|c:\\\\?\s*$)", "déplace vers la racine du système"),
-    (r"~/\.ssh|\.ssh/|id_rsa|\.gnupg|/\.aws/|\.env\b|credentials|password|passwd|token", "touche à des secrets"),
 ]
 
+# Effacer : seulement des cibles PRÉCISES (pas tout le dossier perso, la racine, ni d'étoile).
+_BROAD_DELETE = re.compile(
+    r"(\brm\b|\brmdir\b|remove-item|\bdel\b|\berase\b|\brd\b)[^;|&]*"
+    r"(\*|\$|`|\s(/|~|~/|\.|\./|\.\.|\.\./?|\$home|c:\\\\?|/home(/[^/\s]+)?/?|/[a-z]+/?)(\s|$)|--no-preserve-root)"
+)
 
-def signature_ok(typed: str) -> bool:
-    """La « signature » du mode magique : taper le mot oui au complet (o, y, ok ne suffisent pas).
 
-    Majuscules ou minuscules : les deux sont acceptées. Taper le mot au complet suffit à
-    prouver qu'un humain a lu ; les MAJUSCULES seront réservées aux commandes 🔴 (étape 2).
+def signature_ok(typed: str, color: str = GREEN) -> bool:
+    """La « signature » du mode magique : taper le mot au complet (o, y, ok ne suffisent pas).
+
+    🟢 🟠 : « oui » (majuscules ou minuscules) — prouve qu'un humain a lu.
+    🔴    : « OUI » en MAJUSCULES — une signature plus forte pour une commande dangereuse.
+    ⛔    : rien ne l'autorise.
     """
-    return isinstance(typed, str) and typed.strip().lower() == "oui"
+    if not isinstance(typed, str) or color == FORBIDDEN:
+        return False
+    if color == RED:
+        return typed.strip() == "OUI"
+    return typed.strip().lower() == "oui"
+
+
+def signature_word(color: str) -> str:
+    return "OUI" if color == RED else "oui"
 
 
 def _programs(command: str) -> list[list[str]]:
@@ -107,9 +128,14 @@ def classify(command: str) -> tuple[str, str]:
     text = command.strip()
     low = text.lower()
     if not text:
-        return RED, "commande vide"
+        return FORBIDDEN, "commande vide"
     if len(text) > MAX_COMMAND:
-        return RED, "commande trop longue pour être relue"
+        return FORBIDDEN, "commande trop longue pour être relue"
+    for pattern, reason in FORBIDDEN_PATTERNS:
+        if re.search(pattern, low):
+            return FORBIDDEN, reason
+    if _BROAD_DELETE.search(low):
+        return FORBIDDEN, "effacerait trop large (dossier perso, racine ou étoile *)"
     for pattern, reason in RED_PATTERNS:
         if re.search(pattern, low):
             return RED, reason
@@ -125,8 +151,6 @@ def classify(command: str) -> tuple[str, str]:
             return ORANGE, f"« {name} {words[1]} » modifie le système"
         if name in {"sed"} and any(w.startswith("-i") for w in words[1:]):
             return ORANGE, "sed -i modifie un fichier"
-        if name in {"find"} and any(w in {"-delete", "-exec", "-execdir", "-ok"} for w in words[1:]):
-            return RED, "find qui efface ou exécute"
         if name in {"curl", "wget"} and any(w in {"-o", "-O", "--output", "-d", "--data", "-X", "--upload-file"}
                                              for w in words[1:]):
             return ORANGE, "télécharge ou envoie des données"

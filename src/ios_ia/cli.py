@@ -172,7 +172,8 @@ def main(argv: list[str] | None = None) -> int:
                                                args.permissions)
         if args.mode_magique == "oui":
             print("Mode magique activé : Claude pourra proposer des commandes ; chacune te sera montrée")
-            print("et ne s'exécutera qu'avec ta permission. Les commandes dangereuses restent refusées.")
+            print("et ne s'exécutera qu'avec ta signature : « oui » (🟢 🟠) ou « OUI » en majuscules (🔴).")
+            print("Les commandes ⛔ (sudo, disques, code caché, secrets, effacer en masse) restent refusées.")
         else:
             print("Mode magique désactivé : ios-ia garde seulement ses pouvoirs connus.")
         print(f"({path})")

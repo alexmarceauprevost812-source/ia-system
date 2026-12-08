@@ -217,7 +217,12 @@ class ActionConfirmDialog:
             box.insert("1.0", command)
             box.configure(state="disabled")
             box.pack(anchor="w", pady=(0, 6))
-            tk.Label(self.window, text="C'est toi qui as le dernier mot. Pour signer, tape « oui » ici :",
+            from .magie import signature_word
+            self.color = request.arguments.get("_couleur", "rouge")
+            word = signature_word(self.color)
+            sign_text = (f"Commande DANGEREUSE. Pour signer, tape « {word} » EN MAJUSCULES :" if word == "OUI"
+                         else f"C'est toi qui as le dernier mot. Pour signer, tape « {word} » ici :")
+            tk.Label(self.window, text=sign_text,
                      bg=COLORS["surface"], fg=COLORS["text"], font=(FONT, 10)).pack(anchor="w", pady=(6, 4))
             self.signature = tk.StringVar()
             entry = tk.Entry(self.window, textvariable=self.signature, width=10, justify="center",
@@ -244,7 +249,7 @@ class ActionConfirmDialog:
             from .magie import signature_ok
 
             def follow(*_args) -> None:
-                allow.configure(state="normal" if signature_ok(self.signature.get()) else "disabled")
+                allow.configure(state="normal" if signature_ok(self.signature.get(), self.color) else "disabled")
             self.signature.trace_add("write", follow)
             follow()
 
@@ -268,7 +273,7 @@ class ActionConfirmDialog:
         signature = getattr(self, "signature", None)
         if signature is not None:
             from .magie import signature_ok
-            if not signature_ok(signature.get()):
+            if not signature_ok(signature.get(), getattr(self, "color", "rouge")):
                 self.window.bell()
                 return
         self.result = True
@@ -1682,7 +1687,7 @@ class IosIAGui:
                        selectcolor=COLORS["surface_alt"], activebackground=COLORS["surface"],
                        activeforeground=COLORS["accent_light"], font=(FONT, 10)).pack(anchor="w", pady=(4, 0))
         tk.Label(window, text="Seulement avec le cerveau Claude. L'IA locale garde ses pouvoirs connus.\n"
-                              "🟢 regarde · 🟠 modifie · 🔴 dangereuse = refusée pour l'instant.",
+                              "🟢 🟠 → tape « oui » · 🔴 dangereuse → tape « OUI » · ⛔ jamais.",
                  bg=COLORS["surface"], fg=COLORS["muted"], font=(FONT, 9), justify="left").pack(anchor="w", pady=(2, 14))
 
         tk.Label(window, text="Ton prénom (salutation)", bg=COLORS["surface"], fg=COLORS["text"],

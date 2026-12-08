@@ -44,8 +44,10 @@ L'humain garde toujours le dernier mot :
 
 - désactivé par défaut — Réglages › « Mode magique », ou `ios-ia --mode-magique oui` ;
 - chaque commande est **montrée telle quelle** et ne s'exécute que si tu **tapes le mot « oui »** au complet (ta signature ; un clic ou « o » ne suffit pas) ;
-- 🟢 regarde seulement · 🟠 modifie quelque chose · 🔴 dangereuse (sudo, effacer, disques,
-  code téléchargé, secrets…) = refusée ;
+- 🟢 regarde seulement · 🟠 modifie quelque chose → tape « oui » ;
+- 🔴 dangereuse (effacer un fichier précis, fermer un programme, redémarrer…) → tape « OUI » en majuscules ;
+- ⛔ interdite, même signée : sudo, disques, code caché ou téléchargé (`curl | sh`), secrets,
+  effacer en masse (`~`, `/`, `*`, dossier courant) ;
 - l'IA locale (Ollama) ne peut jamais proposer de commande : le service la refuse ;
 - durée limitée (2 min), sortie limitée, chaque commande est inscrite au journal.
 

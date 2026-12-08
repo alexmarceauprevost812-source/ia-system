@@ -199,13 +199,16 @@ class TerminalIA:
 
     def _confirm(self, request: ActionRequest) -> bool:
         if request.name == "run_command":
-            from .magie import signature_ok
+            from .magie import signature_ok, signature_word
 
+            color = request.arguments.get("_couleur", "vert")
+            word = signature_word(color)
+            extra = " EN MAJUSCULES" if word == "OUI" else " au complet"
             answer = self._ask(
-                f"Claude veut {self.describe(request)}Pour autoriser, tape le mot « oui » au complet "
+                f"Claude veut {self.describe(request)}Pour autoriser, tape « {word} »{extra} "
                 "(Entrée seule = refuser) : "
             )
-            return signature_ok(answer)
+            return signature_ok(answer, color)
         answer = self._ask(
             f"L’IA demande à {self.describe(request)}. Autoriser cette action ? [o/N] "
         )

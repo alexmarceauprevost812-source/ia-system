@@ -126,11 +126,14 @@ class SystemService:
         if not isinstance(command, str) or not command.strip() or not isinstance(why, str):
             return self._finish(request, ActionResult(False, "Commande proposée invalide."), "refusee", brain)
         color, reason = magie.classify(command)
-        if color == magie.RED:
+        if color == magie.FORBIDDEN:
             return self._finish(request, ActionResult.refusal(
-                f"Commande refusée ({magie.LABELS[color]} : {reason}). Les commandes dangereuses ne sont pas "
-                f"encore permises.\nCommande proposée : {command.strip()[:300]}"), "refusee", brain)
-        details = f"{magie.LABELS[color]} — {why.strip()[:200] or reason}\n$ {command.strip()}"
+                f"Commande refusée ({magie.LABELS[color]} : {reason}). Même avec ta signature, "
+                f"ios-ia ne fera jamais ça.\nCommande proposée : {command.strip()[:300]}"), "refusee", brain)
+        head = f"{magie.LABELS[color]} — {why.strip()[:200] or reason}"
+        if color == magie.RED:
+            head += f"\nAttention : {reason}. Ça ne se défait pas toujours."
+        details = f"{head}\n$ {command.strip()}"
         if not self.broker.execute:
             return self._finish(request, ActionResult(True, f"Simulation (rien n'est exécuté) :\n{details}",
                                                       {"simulated": True}), "simulation", brain)
