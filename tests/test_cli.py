@@ -1,17 +1,18 @@
 import contextlib
 import io
 import unittest
+from unittest.mock import patch
 
 from ios_ia.cli import main
 
 
 class CliTests(unittest.TestCase):
-    def test_no_request_prints_help(self):
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            exit_code = main([])
+    @patch("ios_ia.cli.TerminalIA")
+    def test_no_request_opens_interactive_terminal(self, terminal_class):
+        terminal_class.return_value.run.return_value = 0
+        exit_code = main([])
         self.assertEqual(exit_code, 0)
-        self.assertIn("Agent système", output.getvalue())
+        terminal_class.return_value.run.assert_called_once_with()
 
     def test_rules_provider_runs_without_ollama(self):
         output = io.StringIO()

@@ -1,8 +1,11 @@
+import json
 import unittest
+from unittest.mock import patch
 
 from ios_ia.models import ActionRequest
 from ios_ia.planners import (
     PlanningError,
+    OllamaPlanner,
     RuleBasedPlanner,
     extract_json_object,
     request_from_json,
@@ -44,6 +47,26 @@ class PlannerTests(unittest.TestCase):
     def test_rules_unknown_request_does_not_invent_action(self):
         request = RuleBasedPlanner().plan("Raconte-moi une histoire")
         self.assertEqual(request.name, "respond")
+
+    @patch("ios_ia.planners.urlopen")
+    def test_ollama_keeps_and_resets_session_history(self, mocked_urlopen):
+        response = mocked_urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps(
+            {
+                "message": {
+                    "content": '{"action":"respond","arguments":{"message":"Salut"}}'
+                }
+            }
+        ).encode("utf-8")
+        planner = OllamaPlanner()
+        planner.plan("Bonjour")
+        planner.plan("Encore")
+        request = mocked_urlopen.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(len(planner.history), 4)
+        self.assertEqual(payload["messages"][1]["content"], "Bonjour")
+        planner.reset()
+        self.assertEqual(planner.history, [])
 
 
 if __name__ == "__main__":
