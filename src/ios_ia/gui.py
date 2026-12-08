@@ -2100,6 +2100,20 @@ class IaIsland:
 
     # --- Dessin -------------------------------------------------------------------------
 
+    def _logo(self):
+        """Le logo ios-ia (icones/ios-ia-256.png), en petit, net (Pillow)."""
+        if getattr(self, "_logo_photo", None) is not None or getattr(self, "_logo_tried", False):
+            return getattr(self, "_logo_photo", None)
+        self._logo_tried = True
+        try:
+            from PIL import Image as _Image, ImageTk as _ImageTk
+
+            picture = _Image.open(Path(__file__).with_name("icones") / "ios-ia-256.png").convert("RGBA")
+            self._logo_photo = _ImageTk.PhotoImage(picture.resize((24, 24), _Image.LANCZOS))
+        except (ImportError, OSError):
+            self._logo_photo = None
+        return self._logo_photo
+
     def _hotspot(self, item, callback) -> None:
         """Zone cliquable retenue par POSITION : l'îlot se redessine toutes les 60 ms
         pendant qu'ios-ia travaille, et un lien attaché à un dessin effacé sous la
@@ -2118,8 +2132,12 @@ class IaIsland:
         if self.pending_alert and not self.expanded:
             glow = ("#FF3B30", "#FF7A00")[self.pulse % 2]      # il y a quelque chose à te dire
         round_rect(c, 1, 1, w - 2, h - 2, min(20, h // 2), fill=self.BG, outline=glow, width=2)
-        c.create_oval(14, 11, 32, 29, fill=COLORS["accent"], outline="")
-        c.create_text(23, 20, text="ia", fill="#160B02", font=(FONT, 8, "bold"))
+        logo = self._logo()
+        if logo is not None:
+            c.create_image(23, 20, image=logo)          # le vrai logo ios-ia
+        else:
+            c.create_oval(14, 11, 32, 29, fill=COLORS["accent"], outline="")
+            c.create_text(23, 20, text="ia", fill="#160B02", font=(FONT, 8, "bold"))
         label = "ios-ia"
         if self.app.pending:
             import time as _time
@@ -2138,6 +2156,11 @@ class IaIsland:
                           font=("DejaVu Sans", 12, "bold"))
             c.itemconfigure("entry", state="hidden")
             return
+        if h >= 60:
+            # Un fin trait orange sous l'en-tête, qui s'efface vers les bords : propre, futuriste.
+            for k, color in enumerate(("#3A1C05", "#7A3A08", "#FF7A00", "#7A3A08", "#3A1C05")):
+                x0 = 14 + k * (w - 28) // 5
+                c.create_line(x0, 38, x0 + (w - 28) // 5, 38, fill=color, width=1)
         if self.title_text and not self.app.pending:
             c.create_text(118, 20, text=self.title_text, anchor="w", fill=COLORS["muted"], font=(FONT, 10))
         if self.app.pending:
@@ -2148,6 +2171,9 @@ class IaIsland:
             c.create_text(w - 16, 20, text="Échap ✕", anchor="e", fill=COLORS["muted"], font=(FONT, 8))
         if h >= 96:
             round_rect(c, 14, 42, w - 14, 84, 14, fill="#140D07", outline=COLORS["border"], width=1)
+            if not self.entry.get() and self.entry.focus_get() is not self.entry:
+                c.create_text(36, 63, text="Écris ou colle ta demande…  (Entrée pour envoyer)", anchor="w",
+                              fill=COLORS["muted"], font=(FONT, 11))
             if not c.find_withtag("entry"):
                 c.create_window(30, 63, window=self.entry, anchor="w", width=w - 60, height=30, tags="entry")
             else:
