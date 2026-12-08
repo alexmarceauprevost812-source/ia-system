@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo-ios-ia.png" alt="Logo ios-ia : un cerveau moitié orange (Claude), moitié bleu ciel (IA locale)" width="220"></p>
+
 # ios-ia
 
 **Un système d’exploitation open source pensé autour de l’intelligence artificielle locale.**
