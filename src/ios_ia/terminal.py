@@ -181,6 +181,8 @@ class TerminalIA:
             text = f"ouvrir {request.arguments.get('name', '?')} de Mon espace"
         elif request.name == "run_command":
             text = "exécuter cette commande proposée par Claude"
+        elif request.name == "look_screen":
+            text = f"envoyer une capture de ton écran à Claude ({request.arguments.get('_image', '?')})"
         elif request.name == "undo_magic":
             text = "annuler la dernière commande"
         elif request.name == "run_plan":
@@ -202,7 +204,7 @@ class TerminalIA:
         return f"{text} ({apercu})" if isinstance(apercu, str) else text
 
     def _confirm(self, request: ActionRequest) -> bool:
-        if request.name in {"run_command", "run_plan"}:
+        if request.name in {"run_command", "run_plan", "look_screen"}:
             from .magie import challenge_ok, signature_word
 
             defi = request.arguments.get("_defi") or signature_word(request.arguments.get("_couleur", "rouge"))

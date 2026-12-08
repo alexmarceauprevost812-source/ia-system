@@ -60,6 +60,8 @@ class SystemService:
             return self._magic(request, confirm, brain, untrusted)
         if request.name == "undo_magic":
             return self._undo(request, confirm, brain)
+        if request.name == "look_screen":
+            return self._look(request, confirm, brain)
         permission = self.policy.for_action(request.name)
         if permission == Permission.DENY:
             message = f"Action refusée : {request.name!r} n'est pas autorisée."
@@ -253,6 +255,39 @@ class SystemService:
         result = ActionResult(all_ok, "\n".join(lines), {"couleur": color, "contenu_externe": external,
                                                          "annuler": undo_id})
         return self._finish(request, result, "autorisee", brain)
+
+    def _look(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
+        """La vue : capture d'écran montrée à la personne ; elle décide si elle part à Claude."""
+        from . import vue
+
+        if brain != "claude":
+            return self._finish(request, ActionResult.refusal(
+                "Seul Claude peut demander à voir l'écran."), "refusee", brain)
+        question = request.arguments.get("question", "")
+        if not isinstance(question, str):
+            return self._finish(request, ActionResult(False, "Demande de vue invalide."), "refusee", brain)
+        if not self.broker.execute:
+            return self._finish(request, ActionResult(True, "Simulation : Claude demanderait à voir ton écran.",
+                                                      {"simulated": True}), "simulation", brain)
+        if confirm is None:
+            return self._finish(request, ActionResult(False, "Il faut ta permission pour montrer l'écran.",
+                                                      {"confirmation_required": True}), "confirmation_requise", brain)
+        try:
+            image = vue.capture()
+        except OSError as exc:
+            return self._finish(request, ActionResult(False, f"Capture d'écran impossible : {exc}"), "erreur", brain)
+        shown = ActionRequest("look_screen", {"question": question[:300], "_image": str(image), "_defi": "oui",
+                                              "_couleur": "orange",
+                                              "_apercu": f"👁️ Claude veut voir ton écran pour : {question.strip()[:200] or 't aider'}\n"
+                                                         "Voici EXACTEMENT l'image qui partirait. Rien d'autre. "
+                                                         "Elle est effacée tout de suite après."})
+        if not confirm(shown):
+            vue.forget(image)
+            return self._finish(request, ActionResult(True, "D'accord : l'écran n'a pas été montré, la capture est effacée.",
+                                                      {"cancelled": True}), "annulee", brain)
+        return self._finish(request, ActionResult(True, "Capture approuvée.", {"capture": str(image),
+                                                                              "question": question[:500]}),
+                            "autorisee", brain)
 
     def _undo(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
         """Annuler la dernière commande du mode magique : remettre les fichiers comme avant."""

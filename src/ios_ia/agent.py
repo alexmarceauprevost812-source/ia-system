@@ -45,6 +45,28 @@ class Agent:
     def _stopped() -> ActionResult:
         return ActionResult(True, "Arrêté : rien n'a été fait.", {"cancelled": True})
 
+    def _look(self, request, confirm, go_on) -> ActionResult:
+        """La vue : la capture approuvée part à Claude, puis elle est effacée."""
+        from . import vue
+
+        result = self.service.dispatch(request, confirm=confirm, brain=self._brain_name())
+        image = result.data.get("capture")
+        if not image:
+            return result
+        self.untrusted = True          # ce qui est à l'écran n'est pas l'utilisateur
+        try:
+            if not go_on():
+                return self._stopped()
+            look = getattr(self.planner, "look", None)
+            if not callable(look):
+                return ActionResult(False, "La vue demande le cerveau Claude.")
+            answer = look(image, result.data.get("question", ""))
+            return ActionResult(True, "👁️ " + answer, {"vue": True})
+        except PlanningError as exc:
+            return ActionResult(False, f"Claude n'a pas pu regarder l'écran : {exc}")
+        finally:
+            vue.forget(image)
+
     def handle(self, text: str, confirm=None, should_continue=None) -> ActionResult:
         """should_continue : vérifié APRÈS la réflexion de l'IA et AVANT toute action.
         Si la personne a cliqué « Arrêter » entre les deux, rien n'est fait."""
@@ -59,6 +81,8 @@ class Agent:
             request = self.planner.plan(text)
             if not go_on():
                 return self._stopped()
+            if request.name == "look_screen":
+                return self._look(request, confirm, go_on)
             if request.name in {"run_command", "run_plan"}:
                 result = self.service.dispatch(request, confirm=confirm, brain=self._brain_name(),
                                                untrusted=getattr(self, "untrusted", False))

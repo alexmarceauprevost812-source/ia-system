@@ -59,6 +59,8 @@ L'humain garde toujours le dernier mot :
   écrit seulement dans le dossier visé et n'a pas Internet sauf si elle en a besoin ;
 - **↩️ Annuler** : avant une modification, une copie de sécurité est faite ; « Annuler cette action »
   (ou dire « annule ») remet tout comme avant, et la version d'après va à la corbeille ;
+- **👁️ la vue** : Claude peut demander à voir ton écran ; tu vois la capture exacte avant, tu tapes « oui »,
+  elle part sans aucun outil et elle est effacée tout de suite ; la conversation devient « pas fiable » ;
 - l'IA locale (Ollama) ne peut jamais proposer de commande : le service la refuse ;
 - durée limitée (2 min), sortie limitée, chaque commande est inscrite au journal.
 

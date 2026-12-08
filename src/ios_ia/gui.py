@@ -227,10 +227,10 @@ class ActionConfirmDialog:
         self.result = False
         from .terminal import TerminalIA
 
-        magic = request.name in {"run_command", "run_plan"}
-        action_text = (("exécuter ce plan proposé par Claude" if request.name == "run_plan"
-                        else "exécuter cette commande proposée par Claude") if magic
-                       else TerminalIA.describe(request))
+        magic = request.name in {"run_command", "run_plan", "look_screen"}
+        action_text = {"run_plan": "exécuter ce plan proposé par Claude",
+                       "run_command": "exécuter cette commande proposée par Claude",
+                       "look_screen": "voir ton écran"}.get(request.name) or TerminalIA.describe(request)
         self.window = tk.Toplevel(parent)
         self.window.title("Autorisation requise — ios-ia")
         self.window.configure(bg=COLORS["surface"], padx=28, pady=24,
@@ -258,6 +258,20 @@ class ActionConfirmDialog:
             first, _, command = preview.partition("\n")
             tk.Label(self.window, text=first, bg=COLORS["surface"], fg=color, font=(FONT, 10, "bold"),
                      wraplength=460, justify="left").pack(anchor="w", pady=(2, 6))
+            image_path = request.arguments.get("_image")
+            if request.name == "look_screen" and image_path:
+                # La vue : on MONTRE l'image exacte qui partirait à Claude.
+                try:
+                    from PIL import Image as _Image, ImageTk as _ImageTk
+
+                    shot = _Image.open(image_path)
+                    shot.thumbnail((560, 340))
+                    self._shot = _ImageTk.PhotoImage(shot)
+                    tk.Label(self.window, image=self._shot, bg="#0B0B0F", highlightthickness=1,
+                             highlightbackground=color).pack(anchor="w", pady=(0, 6))
+                except Exception:  # noqa: BLE001
+                    tk.Label(self.window, text=f"(aperçu impossible : ouvre {image_path})", bg=COLORS["surface"],
+                             fg=COLORS["muted"], font=(FONT, 9)).pack(anchor="w")
             rows = sum(1 + len(line) // 60 for line in command.splitlines()) or 1
             box = tk.Text(self.window, height=min(16, rows), width=62, wrap="char",
                           bg="#0B0B0F", fg="#E6EDF3", relief="flat", font=("DejaVu Sans Mono", 10),

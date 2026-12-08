@@ -91,6 +91,9 @@ proposer UNE commande avec :
   {"explication": "le but du plan", "etapes": [{"commande": "...", "explication": "..."}, ...]}
   L'utilisateur voit tout le plan et signe une seule fois ; le plan s'arrête à la première erreur.
   Mêmes règles que run_command pour chaque étape (une étape interdite fait refuser tout le plan).
+- look_screen : si tu as VRAIMENT besoin de voir l'écran pour répondre (« qu'est-ce que c'est ce message ? »,
+  « aide-moi avec ce que j'ai à l'écran »), demande à le voir : {"question": "ce que tu veux comprendre"}.
+  L'utilisateur verra la capture et décidera s'il te l'envoie.
 N'ajoute jamais de champ supplémentaire.""",
 )
 
@@ -341,6 +344,46 @@ class ClaudePlanner:
         return request
 
 
+def _claude_look(self, image: Path | str, question: str) -> str:
+    """Envoie UNE image approuvée à Claude, sans aucun outil ; retourne sa description."""
+    from .vue import LOOK_PROMPT, image_message
+
+    executable = self._find() or self.executable
+    env = os.environ.copy()
+    folder = os.path.dirname(executable)
+    if folder and folder not in env.get("PATH", "").split(os.pathsep):
+        env["PATH"] = folder + os.pathsep + env.get("PATH", "")
+    command = [executable, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+               "--model", self.model, "--system-prompt", LOOK_PROMPT, "--tools", ""]
+    try:
+        completed = self._runner(command, input=json.dumps(image_message(Path(image), question)) + "\n",
+                                 capture_output=True, text=True, timeout=self.timeout, env=env, check=False)
+    except FileNotFoundError as exc:
+        raise PlanningError("Claude Code n'est pas installé.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise PlanningError("Claude n'a pas répondu à temps.") from exc
+    answer = None
+    for line in (completed.stdout or "").splitlines():
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(item, dict) and item.get("type") == "result":
+            if item.get("is_error"):
+                raise PlanningError(f"Claude a signalé une erreur : {str(item.get('result', ''))[:200]}")
+            answer = item.get("result")
+    if not isinstance(answer, str) or not answer.strip():
+        detail = (completed.stderr or "").strip()[:200]
+        raise PlanningError("Claude n'a pas pu regarder l'image" + (f" : {detail}" if detail else "."))
+    self.history.extend([{"role": "user", "content": f"[capture d'écran approuvée] {question}"},
+                         {"role": "assistant", "content": f"(ce que l'écran montrait, contenu pas fiable) {answer[:800]}"}])
+    self.history = self.history[-self.max_history:]
+    return answer.strip()
+
+
+ClaudePlanner.look = _claude_look
+
+
 class HybridPlanner:
     """Essaie plusieurs cerveaux dans l'ordre : Claude, puis Ollama.
 
@@ -364,6 +407,14 @@ class HybridPlanner:
         self.planners = list(planners)
         self.last_used: str | None = None
         self.fast = RuleBasedPlanner() if fast else None
+
+    def look(self, image, question: str) -> str:
+        """La vue passe seulement par Claude."""
+        for planner in self.planners:
+            planner = planner[1] if isinstance(planner, tuple) else planner
+            if isinstance(planner, ClaudePlanner):
+                return planner.look(image, question)
+        raise PlanningError("La vue demande le cerveau Claude.")
 
     def _fast_path(self, text: str) -> ActionRequest | None:
         if self.fast is None or len(text.split()) > self.FAST_MAX_WORDS:
