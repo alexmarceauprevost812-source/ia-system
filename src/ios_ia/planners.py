@@ -309,11 +309,32 @@ class HybridPlanner:
     Si tous échouent, l'agent passe au moteur de règles hors ligne.
     """
 
-    def __init__(self, planners: Sequence) -> None:
+    # Les commandes claires que les règles reconnaissent sans se tromper : elles
+    # partent tout de suite (moins d'une seconde) au lieu d'attendre Claude
+    # (10 à 15 s de démarrage à chaque question). ALEX (8 déc.) : « mode jeu »
+    # prenait 15 secondes.
+    FAST_ACTIONS = frozenset({
+        "run_routine", "system_status", "find_files", "biggest_files", "organize_downloads",
+        "undo_organize", "open_folder", "open_application", "set_theme", "set_wallpaper",
+        "agenda_list", "lexos_capture", "lexos_luminosite", "use_connexion", "open_espace",
+    })
+    FAST_MAX_WORDS = 12
+
+    def __init__(self, planners: Sequence, fast: bool = True) -> None:
         if not planners:
             raise ValueError("HybridPlanner a besoin d'au moins un planificateur.")
         self.planners = list(planners)
         self.last_used: str | None = None
+        self.fast = RuleBasedPlanner() if fast else None
+
+    def _fast_path(self, text: str) -> ActionRequest | None:
+        if self.fast is None or len(text.split()) > self.FAST_MAX_WORDS:
+            return None
+        try:
+            request = self.fast.plan(text)
+        except PlanningError:
+            return None
+        return request if request.name in self.FAST_ACTIONS else None
 
     def reset(self) -> None:
         """Efface le contexte de tous les cerveaux."""
@@ -324,6 +345,10 @@ class HybridPlanner:
                 reset()
 
     def plan(self, text: str) -> ActionRequest:
+        quick = self._fast_path(text)
+        if quick is not None:
+            self.last_used = "regles"
+            return quick
         errors: list[str] = []
         for planner in self.planners:
             name = type(planner).__name__.removesuffix("Planner").lower()

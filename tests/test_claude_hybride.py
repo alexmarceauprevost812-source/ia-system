@@ -137,3 +137,23 @@ class ClaudeHorsDuPathTests(unittest.TestCase):
                     planner.plan("salut")
             self.assertEqual(seen["cmd"], str(claude))
             self.assertTrue(seen["path"].startswith(str(claude.parent)))
+
+
+class VoieRapideTests(unittest.TestCase):
+    def test_clear_command_skips_claude(self):
+        from ios_ia.planners import HybridPlanner
+
+        class Lent:
+            appels = 0
+
+            def plan(self, text):
+                Lent.appels += 1
+                return ActionRequest("respond", {"message": "lent"})
+
+        hybride = HybridPlanner([Lent()])
+        request = hybride.plan("mode jeu")
+        self.assertEqual((request.name, hybride.last_used), ("run_routine", "regles"))
+        self.assertEqual(Lent.appels, 0)
+        # Une vraie question part toujours au cerveau.
+        self.assertEqual(hybride.plan("raconte-moi une blague sur les camionneurs").name, "respond")
+        self.assertEqual(Lent.appels, 1)
