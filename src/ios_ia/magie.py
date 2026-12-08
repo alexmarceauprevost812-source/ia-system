@@ -234,7 +234,9 @@ def classify(command: str) -> tuple[str, str]:
     for pattern, reason in FORBIDDEN_PATTERNS:
         if re.search(pattern, low):
             return FORBIDDEN, reason
-    if _BROAD_DELETE.search(low) or _deletes_protected(text):
+    # $true / $false / $null (ex. -Confirm:$false) ne sont pas des chemins : ils ne comptent pas.
+    plain = re.sub(r"\$(true|false|null)\b", "", low)
+    if _BROAD_DELETE.search(plain) or _deletes_protected(text):
         return FORBIDDEN, "effacerait trop large (dossier perso, racine ou étoile *)"
     for pattern, reason in RED_PATTERNS:
         if re.search(pattern, low):

@@ -78,6 +78,9 @@ class ClassifyTests(unittest.TestCase):
                     'rd /s /q "C:\\Program Files"', f"rm -r {home}/Desktop", f"rm -r {home}/Downloads/"):
             self.assertEqual(magie.classify(cmd)[0], magie.FORBIDDEN, cmd)
         self.assertEqual(magie.classify(f'Remove-Item "{docs}\\Test-Magie" -Recurse')[0], magie.RED)
+        self.assertEqual(magie.classify('Remove-Item -LiteralPath "C:\\Users\\Alexm\\OneDrive\\Documents\\Test-Magie" '
+                                        '-Recurse -Confirm:$false')[0], magie.RED)
+        self.assertEqual(magie.classify('Remove-Item -Recurse -Confirm:$false $x')[0], magie.FORBIDDEN)
         # Une autre variable reste interdite pour effacer.
         self.assertEqual(magie.classify(magie.expand_known_paths("rm -rf $DOSSIER/x"))[0], magie.FORBIDDEN)
 
