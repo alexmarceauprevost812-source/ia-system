@@ -1,2 +1,100 @@
 # ios-ia
-systement esploitasion ia 
+
+**Un système d’exploitation open source pensé autour de l’intelligence artificielle locale.**
+
+> **État actuel : prototype 0.1 en espace utilisateur.** Ce dépôt ne contient pas encore un système d’exploitation démarrable. La première étape est un agent système exécutable, avec Ollama comme fournisseur d’IA par défaut.
+
+## Vision
+
+ios-ia vise à construire progressivement un environnement Linux où l’IA est une interface native du système : elle peut dialoguer avec l’utilisateur et demander des actions concrètes, sans recevoir un accès arbitraire à la machine.
+
+Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose sur trois principes :
+
+- **IA par défaut** : un modèle local via Ollama constitue le point d’entrée principal.
+- **Local d’abord** : les données et les demandes restent sur la machine lorsque le modèle local est utilisé.
+- **Pouvoir limité** : l’IA produit une intention structurée ; un courtier d’actions vérifie chaque demande avant son exécution.
+
+## Fonctionnalités de la version 0.1
+
+- Conversation ou demande d’action en langage naturel avec Ollama.
+- Modèle configurable, `llama3.2:3b` par défaut.
+- Actions système initiales : ouvrir une application autorisée, lister des fichiers et afficher la configuration.
+- Simulation des ouvertures d’applications par défaut ; `--execute` est nécessaire pour une exécution réelle.
+- Navigation limitée au dossier de travail.
+- Commandes simples hors ligne comme solution de secours.
+- Tests automatisés sans dépendance externe.
+
+## Démarrage rapide
+
+Prérequis : Python 3.11 ou plus récent, Git et [Ollama](https://ollama.com/).
+
+```bash
+git clone https://github.com/alexmarceauprevost812-source/ios-ia.git
+cd ios-ia
+python -m pip install -e .
+ollama pull llama3.2:3b
+```
+
+Démarre Ollama dans un autre terminal s’il ne fonctionne pas déjà :
+
+```bash
+ollama serve
+```
+
+Puis utilise l’agent :
+
+```bash
+ios-ia "Bonjour, que peux-tu faire ?"
+ios-ia "Ouvre Firefox"
+ios-ia "Liste les fichiers du dossier courant"
+```
+
+Les demandes d’ouverture d’application sont simulées par défaut. Pour autoriser réellement cette action sur ta machine :
+
+```bash
+ios-ia --execute "Ouvre Firefox"
+```
+
+Sans Ollama, le moteur de secours reconnaît quelques commandes simples :
+
+```bash
+ios-ia --provider regles "Liste les fichiers"
+```
+
+## Configuration
+
+| Option | Variable d’environnement | Valeur par défaut |
+| --- | --- | --- |
+| `--provider` | `IOS_IA_PROVIDER` | `ollama` |
+| `--model` | `IOS_IA_MODEL` | `llama3.2:3b` |
+| `--ollama-url` | `IOS_IA_OLLAMA_URL` | `http://127.0.0.1:11434` |
+| `--execute` | — | `false` |
+
+## Architecture cible
+
+```text
+Interface noire et orange
+          │
+          ▼
+ Orchestrateur IA ─────► Modèle local Ollama
+          │
+          ▼
+ Courtier d’actions et permissions
+          │
+          ▼
+ Applications, fichiers et réglages système
+```
+
+L’IA ne reçoit **aucune commande shell générale**. Chaque action possède un schéma, une liste d’arguments autorisés et une politique d’exécution.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Feuille de route](docs/ROADMAP.md)
+- [Direction visuelle](docs/DESIGN.md)
+- [Sécurité](SECURITY.md)
+- [Contribution](CONTRIBUTING.md)
+
+## Licence
+
+Projet publié sous licence MIT. Voir [LICENSE](LICENSE).
