@@ -50,6 +50,8 @@ class SystemService:
         confirm=None,
         brain: str | None = None,
     ) -> ActionResult:
+        if request.name == "run_routine":
+            return self._routine(request, confirm, brain)
         permission = self.policy.for_action(request.name)
         if permission == Permission.DENY:
             message = f"Action refusée : {request.name!r} n'est pas autorisée."
@@ -100,6 +102,57 @@ class SystemService:
 
         result = self.broker.dispatch(request)
         return self._finish(request, result, "autorisee", brain)
+
+    def _routine(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
+        """Une routine : toute la liste montrée, UNE permission pour le groupe.
+
+        Chaque étape repasse quand même par tes permissions : une action
+        interdite (deny) est sautée, jamais forcée ; sans --execute, tout
+        reste en simulation, comme d'habitude."""
+        from . import routines
+        from .permissions import DEFAULT_PERMISSIONS as known
+
+        permission = self.policy.for_action("run_routine")
+        if permission == Permission.DENY:
+            return self._finish(request, ActionResult.refusal("Les routines sont interdites dans tes permissions."),
+                                "refusee", brain)
+        found = routines.find_routine(request.arguments.get("name", ""))
+        if found is None:
+            names = ", ".join(sorted(routines.load_routines())) or "aucune"
+            return self._finish(request, ActionResult(False, f"Routine inconnue. Tes routines : {names}."),
+                                "refusee", brain)
+        key, routine = found
+        steps = routines.steps_of(routine, set(known) - {"run_routine"})
+        if isinstance(steps, str):
+            return self._finish(request, ActionResult.refusal(steps), "refusee", brain)
+        allowed = [s for s in steps if self.policy.for_action(s.name) != Permission.DENY]
+        skipped = [s.name for s in steps if s not in allowed]
+        summary = routines.describe(key, routine, allowed)
+        needs_ok = permission == Permission.CONFIRM or any(
+            self.policy.for_action(s.name) == Permission.CONFIRM for s in allowed)
+        if needs_ok:
+            shown = ActionRequest("run_routine", {"name": key, "_apercu": summary})
+            if confirm is None:
+                return self._finish(request, ActionResult(
+                    False, "Confirmation requise pour cette routine.", {"confirmation_required": True}),
+                    "confirmation_requise", brain)
+            if not confirm(shown):
+                return self._finish(request, ActionResult(True, "Routine annulée : rien n’a été modifié.",
+                                                          {"cancelled": True}), "annulee", brain)
+        lines, ok = [f"Routine « {key} »"], True
+        for step in allowed:
+            # La permission du groupe couvre les étapes « confirm ».
+            try:
+                result = self.dispatch(step, confirm=lambda _r: True, brain=brain)
+            except Exception as exc:  # noqa: BLE001 - une étape qui plante n'arrête pas les autres
+                result = ActionResult(False, f"{step.name} : {exc}")
+            mark = "✓" if result.ok else "✗"
+            first = result.message.strip().splitlines()[0] if result.message.strip() else step.name
+            lines.append(f"{mark} {first}")
+            ok = ok and result.ok
+        for name in skipped:
+            lines.append(f"– {name} sauté : interdit dans tes permissions")
+        return self._finish(request, ActionResult(ok, "\n".join(lines), {"routine": key}), "autorisee", brain)
 
     def _finish(
         self,

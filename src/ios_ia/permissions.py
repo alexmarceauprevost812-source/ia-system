@@ -45,6 +45,8 @@ DEFAULT_PERMISSIONS = {
     # Agenda (le même que LexOS Gamer) : lire sans demander, écrire avec ta permission.
     "agenda_list": Permission.ALLOW,
     "agenda_add": Permission.CONFIRM,
+    # Routines : toute la liste est montrée, une seule permission pour le groupe.
+    "run_routine": Permission.CONFIRM,
 }
 
 # Actions qui touchent au système : simulées tant que --execute n'est pas activé.

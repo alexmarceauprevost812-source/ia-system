@@ -59,6 +59,7 @@ Actions disponibles :
 - open_folder : ouvrir un dossier personnel.
 - open_espace : ouvrir un fichier de « Mon espace » ; arguments {"name": "nom exact du fichier"}.
   Les fichiers joints sont indiqués dans le message entre crochets ; tu ne vois pas leur contenu.
+- run_routine : lancer une routine de l'utilisateur (plusieurs pouvoirs d'un coup) ; arguments {"name": "travail" | "jeu" | "detente" | "menage" | autre nom}. Pour « mode travail », « mode jeu »…
 - agenda_list : voir l'agenda d'un jour ; arguments {"jour": "aujourd'hui" | "demain" | "JJ/MM"}.
 - agenda_add : ajouter un événement à l'agenda ; arguments {"titre": "...", "jour": "aujourd'hui" | "demain" | "JJ/MM",
   "heure": "14:30" (facultatif), "rappel": 15 | 30 | 60 | 120 (minutes avant, facultatif)}.
@@ -361,6 +362,9 @@ class RuleBasedPlanner:
             jour = "demain" if "demain" in normalized else "aujourd'hui"
             date_match = re.search(r"\b(\d{1,2}/\d{1,2}(?:/\d{2,4})?)\b", normalized)
             return ActionRequest("agenda_list", {"jour": date_match.group(1) if date_match else jour})
+        routine = re.search(r"\b(?:mode|routine)\s+([a-z0-9][a-z0-9 -]{1,30})$", normalized)
+        if routine:
+            return ActionRequest("run_routine", {"name": routine.group(1).strip()})
         connexion = re.search(r"\b(?:lance|ouvre|demarre)\b\s+(?:ma |la )?connexion\s+(.+)$", normalized)
         if connexion:
             return ActionRequest("use_connexion", {"name": connexion.group(1).strip()})

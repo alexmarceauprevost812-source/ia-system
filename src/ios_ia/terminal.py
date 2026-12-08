@@ -179,6 +179,8 @@ class TerminalIA:
             text = f"ouvrir ton dossier {request.arguments.get('name', '?')}"
         elif request.name == "open_espace":
             text = f"ouvrir {request.arguments.get('name', '?')} de Mon espace"
+        elif request.name == "run_routine":
+            text = f"lancer la routine « {request.arguments.get('name', '?')} »"
         elif request.name == "agenda_add":
             text = (f"ajouter « {request.arguments.get('titre', '?')} » à ton agenda "
                     f"({request.arguments.get('jour', "aujourd'hui")} {request.arguments.get('heure', '')})").rstrip()

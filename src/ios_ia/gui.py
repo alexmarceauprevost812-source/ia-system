@@ -527,6 +527,7 @@ class IosIAGui:
         for label, action, arguments in QUICK_ACTIONS:
             powers.add_command(label=label, command=lambda a=action, g=arguments: self.run_action(a, g))
         menu.add_cascade(label="Pouvoirs", menu=powers)
+        menu.add_command(label="Routines (mode travail, mode jeu…)", command=self.routines_menu)
         menu.add_separator()
         menu.add_command(label="Thème…", command=self.theme_menu)
         menu.add_command(label="Fond d'écran…", command=self.wallpaper_menu)
@@ -948,6 +949,7 @@ class IosIAGui:
                 side="left", padx=4)
         self._tile(bar, "Thème ▾", self.theme_menu).pack(side="left", padx=4)
         self._tile(bar, "Fond d'écran ▾", self.wallpaper_menu).pack(side="left", padx=4)
+        self._tile(bar, "Routines ▾", self.routines_menu).pack(side="left", padx=4)
         self._tile(bar, "Agenda", self.show_agenda).pack(side="left", padx=4)
         self._tile(bar, "Mon espace ▾", self.espace_menu).pack(side="left", padx=4)
         self._tile(bar, "Connexions ▾", self.connexions_menu).pack(side="left", padx=4)
@@ -1226,6 +1228,31 @@ class IosIAGui:
             self._draw_desktop()
         else:
             self._draw_hero()
+
+    def routines_menu(self) -> None:
+        """Une phrase, plusieurs pouvoirs : « mode travail », « mode jeu »…"""
+        from . import routines
+
+        menu = self._menu()
+        menu.add_command(label="Une routine = plusieurs pouvoirs, une seule permission", state="disabled")
+        for key, routine in routines.load_routines().items():
+            label = f"   Mode {key}" + (f" — {routine.get('description')}" if routine.get("description") else "")
+            menu.add_command(label=label[:90], command=lambda k=key: self.run_action(
+                "run_routine", {"name": k}, f"Mode {k}"))
+        menu.add_separator()
+        menu.add_command(label="   Modifier mes routines (routines.json)…", command=self._edit_routines)
+        self._popup(menu)
+
+    def _edit_routines(self) -> None:
+        from . import routines
+
+        path = routines.routines_path()
+        routines.load_routines()            # crée le fichier avec les exemples s'il manque
+        error = espace.open_path(path)
+        self.set_chat(True)
+        self.append_message("error" if error else "system", error or
+                            f"Tes routines sont dans {path}. Chaque étape est un pouvoir d'ios-ia ; "
+                            "ta permission est demandée une fois pour toute la routine.")
 
     def theme_menu(self) -> None:
         menu = tk.Menu(self.root, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
