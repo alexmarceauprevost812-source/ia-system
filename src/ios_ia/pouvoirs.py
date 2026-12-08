@@ -480,6 +480,15 @@ def _is_number(text: str) -> bool:
     return True
 
 
+def running_in_wsl() -> bool:
+    """Vrai dans WSL (ex. le Portail LexOS derrière Windows)."""
+
+    try:
+        return "microsoft" in Path("/proc/version").read_text(encoding="utf-8").lower()
+    except OSError:
+        return False
+
+
 def verify_brightness(level: int) -> bool | None:
     """Relit la luminosité avec xrandr.
 

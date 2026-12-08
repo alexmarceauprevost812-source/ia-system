@@ -79,6 +79,7 @@ class ActionBroker:
         folder_opener=None,
         lexos_runner=None,
         brightness_checker=None,
+        in_wsl=None,
     ) -> None:
         self.root = Path(root or Path.cwd()).resolve()
         self.execute = execute
@@ -97,6 +98,7 @@ class ActionBroker:
         self.folder_opener = folder_opener or pouvoirs.open_folder
         self.lexos_runner = lexos_runner or pouvoirs.run_lexos_command
         self.brightness_checker = brightness_checker or pouvoirs.verify_brightness
+        self.in_wsl = pouvoirs.running_in_wsl() if in_wsl is None else in_wsl
 
     def dispatch(
         self, request: ActionRequest, execute: bool | None = None
@@ -271,6 +273,14 @@ class ActionBroker:
         if not 10 <= niveau <= 100:
             return ActionResult.refusal(
                 "Luminosité refusée : entre 10 et 100 % seulement (en dessous, l'écran devient noir)."
+            )
+        if self.in_wsl:
+            return ActionResult(
+                False,
+                "Ici, je roule dans le Portail (WSL) : c'est Windows qui affiche l'image, alors "
+                "Linux ne peut pas changer la luminosité de ton écran. Utilise la télécommande "
+                "de ta TV ou les réglages d'affichage de Windows.",
+                {"wsl": True},
             )
         if not self._execution_allowed(execute):
             return ActionResult(True, f"Simulation : luminosité à {niveau} %. Ajoute --execute pour l'appliquer.", {"simulated": True})

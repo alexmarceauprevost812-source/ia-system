@@ -252,7 +252,7 @@ class LexosCommandTests(unittest.TestCase):
         self.calls = []
         self.broker = ActionBroker(execute=True, system="linux",
                                    lexos_runner=lambda argv: self.calls.append(argv) or None,
-                                   brightness_checker=lambda level: True)
+                                   brightness_checker=lambda level: True, in_wsl=False)
         self.service = SystemService(broker=self.broker)
 
     def test_brightness_in_safe_range(self):
@@ -318,10 +318,18 @@ class LinuxFallbackTests(unittest.TestCase):
         for checked, ok, phrase in ((True, True, "réglée à 50"), (False, False, "n'a pas changé"),
                                     (None, True, "je ne peux pas vérifier")):
             broker = ActionBroker(execute=True, lexos_runner=lambda argv: calls.append(argv) or None,
-                                  brightness_checker=lambda level, c=checked: c)
+                                  brightness_checker=lambda level, c=checked: c, in_wsl=False)
             result = SystemService(broker=broker).dispatch(ActionRequest("lexos_luminosite", {"niveau": 50}))
             self.assertEqual(result.ok, ok)
             self.assertIn(phrase, result.message)
+
+    def test_portail_wsl_says_so_without_trying(self):
+        calls = []
+        broker = ActionBroker(execute=True, lexos_runner=lambda argv: calls.append(argv) or None, in_wsl=True)
+        result = SystemService(broker=broker).dispatch(ActionRequest("lexos_luminosite", {"niveau": 50}))
+        self.assertFalse(result.ok)
+        self.assertIn("Portail (WSL)", result.message)
+        self.assertEqual(calls, [])
 
     def test_verify_reads_xrandr(self):
         from unittest import mock
