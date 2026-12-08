@@ -22,6 +22,7 @@ from pathlib import Path
 TIMEOUT_S = 120
 MAX_OUTPUT = 6000
 MAX_COMMAND = 600
+MAX_STEPS = 6
 
 GREEN, ORANGE, RED, FORBIDDEN = "vert", "orange", "rouge", "interdit"
 LABELS = {GREEN: "🟢 lecture seulement", ORANGE: "🟠 modifie quelque chose", RED: "🔴 dangereuse",
@@ -203,6 +204,12 @@ def signature_ok(typed: str, color: str = GREEN) -> bool:
     if color == RED:
         return typed.strip() == "OUI"
     return typed.strip().lower() == "oui"
+
+
+def worst(colors: list[str]) -> str:
+    """La couleur la plus sévère d'un plan : c'est elle qui décide de la signature."""
+    order = [GREEN, ORANGE, RED, FORBIDDEN]
+    return max(colors, key=order.index) if colors else GREEN
 
 
 def signature_word(color: str) -> str:

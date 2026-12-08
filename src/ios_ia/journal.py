@@ -41,6 +41,9 @@ def safe_arguments(action: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return {"theme": theme[:40]} if isinstance(theme, str) else {}
     if action == "lexos_luminosite" and isinstance(arguments.get("niveau"), int):
         return {"niveau": arguments["niveau"]}
+    if action == "run_plan" and isinstance(arguments.get("etapes"), list):
+        return {"commandes": [str(e.get("commande", ""))[:200] for e in arguments["etapes"][:6]
+                              if isinstance(e, dict)]}
     if action == "run_command" and isinstance(arguments.get("commande"), str):
         # La commande exacte est gardée pour l'audit (pas l'explication de l'IA).
         return {"commande": arguments["commande"][:300]}

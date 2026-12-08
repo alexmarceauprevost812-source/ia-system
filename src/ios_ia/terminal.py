@@ -181,6 +181,8 @@ class TerminalIA:
             text = f"ouvrir {request.arguments.get('name', '?')} de Mon espace"
         elif request.name == "run_command":
             text = "exécuter cette commande proposée par Claude"
+        elif request.name == "run_plan":
+            text = "exécuter ce plan proposé par Claude"
         elif request.name == "run_routine":
             text = f"lancer la routine « {request.arguments.get('name', '?')} »"
         elif request.name == "agenda_add":
@@ -193,12 +195,12 @@ class TerminalIA:
         else:
             text = f"faire l'action {request.name}"
         apercu = request.arguments.get("_apercu")
-        if request.name == "run_command" and isinstance(apercu, str):
+        if request.name in {"run_command", "run_plan"} and isinstance(apercu, str):
             return f"{text} :\n{apercu}\n"
         return f"{text} ({apercu})" if isinstance(apercu, str) else text
 
     def _confirm(self, request: ActionRequest) -> bool:
-        if request.name == "run_command":
+        if request.name in {"run_command", "run_plan"}:
             from .magie import signature_ok, signature_word
 
             color = request.arguments.get("_couleur", "vert")

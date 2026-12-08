@@ -55,7 +55,7 @@ DEFAULT_PERMISSIONS = {
 # Actions qui touchent au système : simulées tant que --execute n'est pas activé.
 SIDE_EFFECT_ACTIONS = frozenset(
     {"open_application", "set_wallpaper", "organize_downloads", "undo_organize", "open_folder",
-     "lexos_luminosite", "lexos_capture", "open_espace", "use_connexion", "agenda_add", "run_command"}
+     "lexos_luminosite", "lexos_capture", "open_espace", "use_connexion", "agenda_add", "run_command", "run_plan"}
 )
 
 

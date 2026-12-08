@@ -55,7 +55,7 @@ class SystemService:
             reload()
         if request.name == "run_routine":
             return self._routine(request, confirm, brain)
-        if request.name == "run_command":
+        if request.name in {"run_command", "run_plan"}:
             return self._magic(request, confirm, brain)
         permission = self.policy.for_action(request.name)
         if permission == Permission.DENY:
@@ -109,9 +109,11 @@ class SystemService:
         return self._finish(request, result, "autorisee", brain)
 
     def _magic(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
-        """Le mode magique : Claude propose une commande, la personne la VOIT et valide."""
+        """Le mode magique : Claude propose une commande (ou un plan), la personne le VOIT et signe."""
         from . import magie
 
+        plan = request.name == "run_plan"
+        what = "ce plan" if plan else "cette commande"
         if brain != "claude":
             return self._finish(request, ActionResult.refusal(
                 "Seul Claude peut proposer des commandes. L'IA locale garde les pouvoirs connus d'ios-ia."),
@@ -121,38 +123,72 @@ class SystemService:
                 "Le mode magique est désactivé. Active-le dans les Réglages d'ios-ia "
                 "(ou : ios-ia --mode-magique oui) pour que Claude puisse proposer des commandes."),
                 "refusee", brain)
-        command = request.arguments.get("commande")
         why = request.arguments.get("explication", "")
-        if not isinstance(command, str) or not command.strip() or not isinstance(why, str):
-            return self._finish(request, ActionResult(False, "Commande proposée invalide."), "refusee", brain)
-        command = magie.expand_known_paths(command)
-        color, reason = magie.classify(command)
-        if color == magie.FORBIDDEN:
-            return self._finish(request, ActionResult.refusal(
-                f"Commande refusée ({magie.LABELS[color]} : {reason}). Même avec ta signature, "
-                f"ios-ia ne fera jamais ça.\nCommande proposée : {command.strip()[:300]}"), "refusee", brain)
-        head = f"{magie.LABELS[color]} — {why.strip()[:200] or reason}"
-        trash = magie.trash_targets(command) if color == magie.RED else None
-        if trash:
-            head += "\n🗑️ ios-ia l'envoie à la CORBEILLE (récupérable), il ne l'efface pas pour de bon."
-        elif color == magie.RED:
-            head += f"\nAttention : {reason}. Ça ne se défait pas toujours."
-        details = f"{head}\n$ {command.strip()}"
+        raw = request.arguments.get("etapes") if plan else [{"commande": request.arguments.get("commande"),
+                                                              "explication": why}]
+        if (not isinstance(why, str) or not isinstance(raw, list) or not raw or len(raw) > magie.MAX_STEPS
+                or not all(isinstance(e, dict) and isinstance(e.get("commande"), str) and e["commande"].strip()
+                           and isinstance(e.get("explication", ""), str) for e in raw)):
+            return self._finish(request, ActionResult(False, f"{'Plan' if plan else 'Commande'} proposé invalide "
+                                                      f"(1 à {magie.MAX_STEPS} étapes)."), "refusee", brain)
+        steps = []
+        for number, entry in enumerate(raw, 1):
+            command = magie.expand_known_paths(entry["commande"]).strip()
+            color, reason = magie.classify(command)
+            label = f"étape {number} " if plan else ""
+            if color == magie.FORBIDDEN:
+                return self._finish(request, ActionResult.refusal(
+                    f"{'Plan' if plan else 'Commande'} refusé{'' if plan else 'e'} ({label}{magie.LABELS[color]} : "
+                    f"{reason}). Même avec ta signature, ios-ia ne fera jamais ça."
+                    f"{' Aucune étape n’a été faite.' if plan else ''}\nCommande proposée : {command[:300]}"),
+                    "refusee", brain)
+            trash = magie.trash_targets(command) if color == magie.RED else None
+            steps.append((command, color, reason, trash, entry.get("explication", "").strip()))
+        color = magie.worst([c for _cmd, c, _r, _t, _w in steps])
+        if plan:
+            lines = [f"{magie.LABELS[color]} — plan de {len(steps)} étapes : {why.strip()[:200] or 'proposé par Claude'}"]
+            lines.append("Une seule signature pour tout le plan ; il s'arrête à la première erreur.")
+            if any(t for *_x, t, _w in steps):
+                lines.append("🗑️ Ce qui est effacé va à la CORBEILLE (récupérable).")
+            if any(c == magie.RED and not t for _cmd, c, _r, t, _w in steps):
+                lines.append("Attention : une étape ne se défait pas toujours.")
+            for number, (command, c, _r, trash, w) in enumerate(steps, 1):
+                lines.append(f"{number}. {magie.LABELS[c].split()[0]} {w[:120]}".rstrip())
+                lines.append(f"   $ {command}")
+            details = "\n".join(lines)
+        else:
+            command, color, reason, trash, _w = steps[0]
+            head = f"{magie.LABELS[color]} — {why.strip()[:200] or reason}"
+            if trash:
+                head += "\n🗑️ ios-ia l'envoie à la CORBEILLE (récupérable), il ne l'efface pas pour de bon."
+            elif color == magie.RED:
+                head += f"\nAttention : {reason}. Ça ne se défait pas toujours."
+            details = f"{head}\n$ {command}"
         if not self.broker.execute:
             return self._finish(request, ActionResult(True, f"Simulation (rien n'est exécuté) :\n{details}",
                                                       {"simulated": True}), "simulation", brain)
         # Toujours une confirmation, même si le fichier de permissions dit « allow ».
-        shown = ActionRequest("run_command", {**request.arguments, "_apercu": details, "_couleur": color})
+        shown = ActionRequest(request.name, {**request.arguments, "_apercu": details, "_couleur": color})
         if confirm is None:
-            return self._finish(request, ActionResult(False, "Confirmation requise pour cette commande.",
+            return self._finish(request, ActionResult(False, f"Confirmation requise pour {what}.",
                                                       {"confirmation_required": True}), "confirmation_requise", brain)
         if not confirm(shown):
-            return self._finish(request, ActionResult(True, "Commande annulée : rien n'a été exécuté.",
+            done = "Plan annulé" if plan else "Commande annulée"
+            return self._finish(request, ActionResult(True, f"{done} : rien n'a été exécuté.",
                                                       {"cancelled": True}), "annulee", brain)
-        ok, output = magie.to_trash(trash) if trash else magie.run(command)
-        mark = "✓" if ok else "✗"
-        return self._finish(request, ActionResult(ok, f"{mark} $ {command.strip()}\n{output}", {"couleur": color}),
-                            "autorisee", brain)
+        lines, all_ok = [], True
+        for number, (command, _c, _r, trash, _w) in enumerate(steps, 1):
+            ok, output = magie.to_trash(trash) if trash else magie.run(command)
+            mark = "✓" if ok else "✗"
+            prefix = f"{number}. " if plan else ""
+            lines.append(f"{prefix}{mark} $ {command}\n{output}")
+            if not ok:
+                all_ok = False
+                if plan and number < len(steps):
+                    lines.append(f"Plan arrêté à l'étape {number} : les étapes {number + 1} à {len(steps)} "
+                                 "n'ont pas été faites.")
+                break
+        return self._finish(request, ActionResult(all_ok, "\n".join(lines), {"couleur": color}), "autorisee", brain)
 
     def _routine(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
         """Une routine : toute la liste montrée, UNE permission pour le groupe.

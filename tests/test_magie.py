@@ -211,6 +211,63 @@ class MagicServiceTests(unittest.TestCase):
         self.assertIn("⛔", result.message)
         self.assertEqual(self.asked, [])
 
+    def plan(self, steps, confirm="yes", brain="claude"):
+        etapes = [{"commande": c, "explication": f"étape {i}"} for i, c in enumerate(steps, 1)]
+        return self.service.dispatch(ActionRequest("run_plan", {"explication": "test", "etapes": etapes}),
+                                     confirm=self.yes if confirm == "yes" else confirm, brain=brain)
+
+    def test_plan_one_signature_for_all(self):
+        self.turn_on()
+        base = Path(self.tmp.name)
+        result = self.plan([f"mkdir {base}/p", f"echo salut > {base}/p/a.txt", f"cat {base}/p/a.txt"])
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(self.asked[0].arguments["_couleur"], "orange")
+        apercu = self.asked[0].arguments["_apercu"]
+        self.assertIn("plan de 3 étapes", apercu)
+        self.assertIn("1. 🟠", apercu)
+        self.assertIn("3. 🟢", apercu)
+        self.assertIn("salut", result.message)
+
+    def test_plan_signature_is_the_worst_color(self):
+        self.turn_on()
+        base = Path(self.tmp.name)
+        (base / "vieux.txt").write_text("x")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": self.tmp.name}):
+            result = self.plan([f"ls {base}", f"rm {base}/vieux.txt"])
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(self.asked[0].arguments["_couleur"], "rouge")
+        self.assertIn("CORBEILLE", self.asked[0].arguments["_apercu"])
+        self.assertFalse((base / "vieux.txt").exists())
+
+    def test_plan_with_forbidden_step_does_nothing(self):
+        self.turn_on()
+        base = Path(self.tmp.name)
+        result = self.plan([f"mkdir {base}/rien", "sudo apt update"])
+        self.assertFalse(result.ok)
+        self.assertIn("étape 2", result.message)
+        self.assertEqual(self.asked, [])
+        self.assertFalse((base / "rien").exists())
+
+    def test_plan_stops_at_first_error(self):
+        self.turn_on()
+        base = Path(self.tmp.name)
+        result = self.plan(["ls /dossier-qui-n-existe-pas", f"mkdir {base}/apres"])
+        self.assertFalse(result.ok)
+        self.assertIn("arrêté à l'étape 1", result.message)
+        self.assertFalse((base / "apres").exists())
+
+    def test_plan_refused_unsigned_or_local(self):
+        self.turn_on()
+        base = Path(self.tmp.name)
+        self.plan([f"mkdir {base}/a"], confirm=lambda r: False)
+        self.assertFalse((base / "a").exists())
+        result = self.plan([f"mkdir {base}/a"], brain="ollama")
+        self.assertIn("Seul Claude", result.message)
+        for bad in ([], [{"commande": ""}], ["ls"], [{"commande": "ls"}] * 7, "ls"):
+            r = self.service.dispatch(ActionRequest("run_plan", {"etapes": bad}), confirm=self.yes, brain="claude")
+            self.assertFalse(r.ok, bad)
+
     def test_bad_arguments(self):
         self.turn_on()
         for args in ({"commande": ["ls"]}, {"commande": ""}, {}, {"commande": "ls", "explication": 3}):

@@ -87,6 +87,10 @@ proposer UNE commande avec :
   l'utilisateur devra signer « OUI » en majuscules. Jamais de sudo, su, formatage de disque, étoile * ni dossier
   entier (~, /, .) à effacer, téléchargement exécuté (curl | sh), code caché ou secrets : ce serait refusé.
   N'utilise run_command que si l'utilisateur demande clairement une action sur son ordinateur.
+- run_plan : quand il faut PLUSIEURS commandes à la suite (2 à 6), propose-les en un seul plan :
+  {"explication": "le but du plan", "etapes": [{"commande": "...", "explication": "..."}, ...]}
+  L'utilisateur voit tout le plan et signe une seule fois ; le plan s'arrête à la première erreur.
+  Mêmes règles que run_command pour chaque étape (une étape interdite fait refuser tout le plan).
 N'ajoute jamais de champ supplémentaire.""",
 )
 

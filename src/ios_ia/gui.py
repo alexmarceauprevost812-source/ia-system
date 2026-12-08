@@ -181,8 +181,9 @@ class ActionConfirmDialog:
         self.result = False
         from .terminal import TerminalIA
 
-        magic = request.name == "run_command"
-        action_text = ("exécuter cette commande proposée par Claude" if magic
+        magic = request.name in {"run_command", "run_plan"}
+        action_text = (("exécuter ce plan proposé par Claude" if request.name == "run_plan"
+                        else "exécuter cette commande proposée par Claude") if magic
                        else TerminalIA.describe(request))
         self.window = tk.Toplevel(parent)
         self.window.title("Autorisation requise — ios-ia")
@@ -211,7 +212,8 @@ class ActionConfirmDialog:
             first, _, command = preview.partition("\n")
             tk.Label(self.window, text=first, bg=COLORS["surface"], fg=color, font=(FONT, 10, "bold"),
                      wraplength=460, justify="left").pack(anchor="w", pady=(2, 6))
-            box = tk.Text(self.window, height=min(6, 1 + len(command) // 60), width=58, wrap="char",
+            rows = sum(1 + len(line) // 60 for line in command.splitlines()) or 1
+            box = tk.Text(self.window, height=min(16, rows), width=62, wrap="char",
                           bg="#0B0B0F", fg="#E6EDF3", relief="flat", font=("DejaVu Sans Mono", 10),
                           highlightthickness=1, highlightbackground=color, padx=10, pady=8)
             box.insert("1.0", command)
