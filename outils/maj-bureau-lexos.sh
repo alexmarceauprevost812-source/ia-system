@@ -45,12 +45,29 @@ else
 	CLONE="/mnt/c/Users/$WINUSER/lexos-bureau-source"
 	CLONE_WIN="C:\\Users\\$WINUSER\\lexos-bureau-source"
 	printf '%s»%s GitHub → Windows (seulement le dossier du bureau)\n' "$O" "$R"
-	if [[ ! -d "$CLONE/.git" ]]; then
-		"$GIT" -c core.autocrlf=false clone --depth 1 --filter=blob:none --sparse "$DEPOT" "$CLONE_WIN" \
-			|| die "téléchargement impossible (accès GitHub ?)."
+	cloner() {
+		#  core.autocrlf=false RANGÉ DANS LE DÉPÔT, avant le sparse-checkout : sinon
+		#  le git de Windows (autocrlf=true) écrit les fichiers en CRLF et casse
+		#  Python et JavaScript dans LexOS.
+		"$GIT" -c core.autocrlf=false clone --depth 1 --filter=blob:none --sparse --no-checkout \
+			"$DEPOT" "$CLONE_WIN" || die "téléchargement impossible (accès GitHub ?)."
+		"$GIT" -C "$CLONE_WIN" config core.autocrlf false
+		"$GIT" -C "$CLONE_WIN" config core.eol lf
 		"$GIT" -C "$CLONE_WIN" sparse-checkout set "$CHEMIN"
+		"$GIT" -C "$CLONE_WIN" checkout -q
+	}
+	if [[ ! -d "$CLONE/.git" ]]; then
+		cloner
 	else
+		"$GIT" -C "$CLONE_WIN" config core.autocrlf false
 		"$GIT" -C "$CLONE_WIN" -c core.autocrlf=false pull --ff-only || die "mise à jour du dépôt impossible."
+	fi
+	#  Une copie déjà écrite en CRLF (version précédente de cet outil) : on la
+	#  refait proprement, une seule fois, sans rien demander.
+	if grep -lq $'\r' "$CLONE/$CHEMIN/serveur.py" "$CLONE/$CHEMIN/web/demon.js" 2>/dev/null; then
+		printf '%s»%s Fins de ligne Windows trouvées : nouveau téléchargement propre\n' "$O" "$R"
+		rm -rf "$CLONE"
+		cloner
 	fi
 	SRC="$CLONE/$CHEMIN"
 fi
@@ -58,7 +75,7 @@ fi
 
 # Des fins de ligne Windows casseraient Python et JavaScript : on vérifie.
 if grep -lq $'\r' "$SRC/serveur.py" "$SRC/web/demon.js" 2>/dev/null; then
-	die "fichiers en fins de ligne Windows (CRLF) — supprime le dossier lexos-bureau-source et recommence."
+	die "fichiers encore en fins de ligne Windows (CRLF) — envoie-moi ce message."
 fi
 
 if [[ "${1:-}" == "--essai" ]]; then
