@@ -2023,9 +2023,19 @@ class IaIsland:
 
     # --- Dessin -------------------------------------------------------------------------
 
+    def _hotspot(self, item, callback) -> None:
+        """Zone cliquable retenue par POSITION : l'îlot se redessine toutes les 60 ms
+        pendant qu'ios-ia travaille, et un lien attaché à un dessin effacé sous la
+        souris ne recevait plus le clic (le bouton « Arrêter » ne marchait pas)."""
+        box = self.canvas.bbox(item)
+        if box:
+            x1, y1, x2, y2 = box
+            self.hotspots.append((x1 - 6, y1 - 6, x2 + 6, y2 + 6, callback))
+
     def draw(self) -> None:
         c = self.canvas
         c.delete("all")
+        self.hotspots = []
         w, h = int(self.size[0]), int(self.size[1])
         glow = ("#FF7A00", "#FF8F2A", "#FFA54F", "#FF8F2A")[self.pulse % 4] if not self.app.pending else "#FFB25B"
         if self.pending_alert and not self.expanded:
@@ -2054,9 +2064,9 @@ class IaIsland:
         if self.title_text and not self.app.pending:
             c.create_text(118, 20, text=self.title_text, anchor="w", fill=COLORS["muted"], font=(FONT, 10))
         if self.app.pending:
-            c.create_text(w - 16, 20, text="■ Arrêter", anchor="e", fill=COLORS["accent"],
-                          font=(FONT, 9, "bold"), tags="stop")
-            c.tag_bind("stop", "<Button-1>", lambda e: self.app.cancel_work())
+            stop = c.create_text(w - 16, 20, text="■ Arrêter", anchor="e", fill=COLORS["accent"],
+                                 font=(FONT, 9, "bold"))
+            self._hotspot(stop, self.app.cancel_work)
         else:
             c.create_text(w - 16, 20, text="Échap ✕", anchor="e", fill=COLORS["muted"], font=(FONT, 8))
         if h >= 96:
@@ -2071,12 +2081,12 @@ class IaIsland:
             c.create_text(22, 100, text=self.answer_text, anchor="nw", width=w - 44,
                           fill=COLORS["text"] if self.answer_kind != "error" else color, font=(FONT, 11))
             if self.pending_alert and self.answer_text == self.pending_alert["message"]:
-                c.create_text(22, h - 12, text=f"→ {self.pending_alert['label']}", anchor="w",
-                              fill=COLORS["accent"], font=(FONT, 10, "bold underline"), tags="alert-action")
-                c.tag_bind("alert-action", "<Button-1>", lambda e: self._alert_action())
-            c.create_text(w - 16, h - 12, text="Ouvrir la fenêtre ios-ia ↗", anchor="e",
-                          fill=COLORS["accent"], font=(FONT, 8, "underline"), tags="open-full")
-            c.tag_bind("open-full", "<Button-1>", lambda e: self._open_full())
+                action = c.create_text(22, h - 12, text=f"→ {self.pending_alert['label']}", anchor="w",
+                                       fill=COLORS["accent"], font=(FONT, 10, "bold underline"))
+                self._hotspot(action, self._alert_action)
+            full = c.create_text(w - 16, h - 12, text="Ouvrir la fenêtre ios-ia ↗", anchor="e",
+                                 fill=COLORS["accent"], font=(FONT, 8, "underline"))
+            self._hotspot(full, self._open_full)
 
     def _breathe(self) -> None:
         """La pastille « respire » doucement : on voit qu'ios-ia est là.
@@ -2098,8 +2108,12 @@ class IaIsland:
     # --- Ouverture, écriture, réponse -------------------------------------------------
 
     def _click(self, event) -> None:
-        if self.app.pending and self.expanded and event.y <= 40 and event.x > self.size[0] - 110:
-            return              # « ■ Arrêter » s'en occupe
+        for x1, y1, x2, y2, callback in getattr(self, "hotspots", []):
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                callback()
+                return
+        if self.app.pending and self.expanded and event.y <= 40:
+            return
         if event.y <= 40 and (not self.expanded or event.x < 110 or event.x > self.size[0] - 80):
             self.collapse() if self.expanded else self.expand()
 
