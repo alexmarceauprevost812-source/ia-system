@@ -147,8 +147,15 @@ class SystemService:
             except Exception as exc:  # noqa: BLE001 - une étape qui plante n'arrête pas les autres
                 result = ActionResult(False, f"{step.name} : {exc}")
             mark = "✓" if result.ok else "✗"
-            first = result.message.strip().splitlines()[0] if result.message.strip() else step.name
-            lines.append(f"{mark} {first}")
+            parts = [l.rstrip() for l in result.message.strip().splitlines() if l.strip()] or [step.name]
+            lines.append(f"{mark} {parts[0]}")
+            # Un résultat sur plusieurs lignes (l'état de l'ordi, l'agenda…) : on garde
+            # l'essentiel, pas seulement le titre « État de ton ordi : ».
+            if parts[0].endswith(":"):
+                for extra in parts[1:5]:
+                    if extra.strip().endswith(":"):
+                        break               # une nouvelle section : on s'arrête là
+                    lines.append(f"     {extra.strip()}")
             ok = ok and result.ok
         for name in skipped:
             lines.append(f"– {name} sauté : interdit dans tes permissions")
