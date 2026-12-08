@@ -50,8 +50,13 @@ class SystemService:
         confirm=None,
         brain: str | None = None,
     ) -> ActionResult:
+        reload = getattr(self.policy, "reload_if_changed", None)
+        if callable(reload):
+            reload()
         if request.name == "run_routine":
             return self._routine(request, confirm, brain)
+        if request.name == "run_command":
+            return self._magic(request, confirm, brain)
         permission = self.policy.for_action(request.name)
         if permission == Permission.DENY:
             message = f"Action refusée : {request.name!r} n'est pas autorisée."
@@ -102,6 +107,45 @@ class SystemService:
 
         result = self.broker.dispatch(request)
         return self._finish(request, result, "autorisee", brain)
+
+    def _magic(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
+        """Le mode magique : Claude propose une commande, la personne la VOIT et valide."""
+        from . import magie
+
+        if brain != "claude":
+            return self._finish(request, ActionResult.refusal(
+                "Seul Claude peut proposer des commandes. L'IA locale garde les pouvoirs connus d'ios-ia."),
+                "refusee", brain)
+        if self.policy.for_action("run_command") == Permission.DENY:
+            return self._finish(request, ActionResult.refusal(
+                "Le mode magique est désactivé. Active-le dans les Réglages d'ios-ia "
+                "(ou : ios-ia --mode-magique oui) pour que Claude puisse proposer des commandes."),
+                "refusee", brain)
+        command = request.arguments.get("commande")
+        why = request.arguments.get("explication", "")
+        if not isinstance(command, str) or not command.strip() or not isinstance(why, str):
+            return self._finish(request, ActionResult(False, "Commande proposée invalide."), "refusee", brain)
+        color, reason = magie.classify(command)
+        if color == magie.RED:
+            return self._finish(request, ActionResult.refusal(
+                f"Commande refusée ({magie.LABELS[color]} : {reason}). Les commandes dangereuses ne sont pas "
+                f"encore permises.\nCommande proposée : {command.strip()[:300]}"), "refusee", brain)
+        details = f"{magie.LABELS[color]} — {why.strip()[:200] or reason}\n$ {command.strip()}"
+        if not self.broker.execute:
+            return self._finish(request, ActionResult(True, f"Simulation (rien n'est exécuté) :\n{details}",
+                                                      {"simulated": True}), "simulation", brain)
+        # Toujours une confirmation, même si le fichier de permissions dit « allow ».
+        shown = ActionRequest("run_command", {**request.arguments, "_apercu": details, "_couleur": color})
+        if confirm is None:
+            return self._finish(request, ActionResult(False, "Confirmation requise pour cette commande.",
+                                                      {"confirmation_required": True}), "confirmation_requise", brain)
+        if not confirm(shown):
+            return self._finish(request, ActionResult(True, "Commande annulée : rien n'a été exécuté.",
+                                                      {"cancelled": True}), "annulee", brain)
+        ok, output = magie.run(command)
+        mark = "✓" if ok else "✗"
+        return self._finish(request, ActionResult(ok, f"{mark} $ {command.strip()}\n{output}", {"couleur": color}),
+                            "autorisee", brain)
 
     def _routine(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
         """Une routine : toute la liste montrée, UNE permission pour le groupe.

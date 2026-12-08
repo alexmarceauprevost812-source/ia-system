@@ -47,12 +47,15 @@ DEFAULT_PERMISSIONS = {
     "agenda_add": Permission.CONFIRM,
     # Routines : toute la liste est montrée, une seule permission pour le groupe.
     "run_routine": Permission.CONFIRM,
+    # Le mode magique (Claude propose une vraie commande) : DÉSACTIVÉ par défaut.
+    # On l'active dans les Réglages ; même activé, chaque commande est confirmée.
+    "run_command": Permission.DENY,
 }
 
 # Actions qui touchent au système : simulées tant que --execute n'est pas activé.
 SIDE_EFFECT_ACTIONS = frozenset(
     {"open_application", "set_wallpaper", "organize_downloads", "undo_organize", "open_folder",
-     "lexos_luminosite", "lexos_capture", "open_espace", "use_connexion", "agenda_add"}
+     "lexos_luminosite", "lexos_capture", "open_espace", "use_connexion", "agenda_add", "run_command"}
 )
 
 
@@ -154,6 +157,31 @@ class PermissionPolicy:
             json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
         return missing
+
+    def reload_if_changed(self) -> None:
+        """Relit le fichier s'il a changé (ex. le mode magique activé dans les Réglages)."""
+        if self.path is None:
+            return
+        try:
+            stamp = self.path.stat().st_mtime_ns
+        except OSError:
+            return
+        if stamp != getattr(self, "_stamp", None):
+            if getattr(self, "_stamp", None) is not None:
+                try:
+                    self._permissions = PermissionPolicy.from_file(self.path)._permissions
+                except ValueError:
+                    return
+            self._stamp = stamp
+
+    @classmethod
+    def set_permission(cls, action: str, permission: str, path: Path | str | None = None) -> Path:
+        """Change UNE permission dans le fichier (ex. activer le mode magique)."""
+        policy = cls.from_file(path)
+        data = json.loads(policy.path.read_text(encoding="utf-8"))
+        data[action] = Permission(permission).value
+        policy.path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return policy.path
 
     def for_action(self, action: str) -> Permission:
         return self._permissions.get(action, Permission.DENY)

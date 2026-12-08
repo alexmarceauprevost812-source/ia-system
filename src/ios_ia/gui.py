@@ -166,6 +166,14 @@ class RoundButton:
         return self
 
 
+def _magic_enabled() -> bool:
+    try:
+        from .permissions import Permission, PermissionPolicy
+        return PermissionPolicy.from_file().for_action("run_command") != Permission.DENY
+    except (OSError, ValueError):
+        return False
+
+
 class ActionConfirmDialog:
     """Boîte de confirmation sombre, avec refus comme choix par défaut."""
 
@@ -173,7 +181,9 @@ class ActionConfirmDialog:
         self.result = False
         from .terminal import TerminalIA
 
-        action_text = TerminalIA.describe(request)
+        magic = request.name == "run_command"
+        action_text = ("exécuter cette commande proposée par Claude" if magic
+                       else TerminalIA.describe(request))
         self.window = tk.Toplevel(parent)
         self.window.title("Autorisation requise — ios-ia")
         self.window.configure(bg=COLORS["surface"], padx=28, pady=24,
@@ -194,6 +204,21 @@ class ActionConfirmDialog:
         tk.Label(self.window, text=f"L’IA veut {action_text}.", bg=COLORS["surface"],
                  fg=COLORS["text"], font=(FONT, 11), wraplength=460,
                  justify="left").pack(anchor="w", pady=(18, 6))
+        if magic:
+            # Le mode magique : on montre la commande EXACTE, avec sa couleur.
+            color = {"vert": "#3FB950", "orange": "#F0883E"}.get(request.arguments.get("_couleur"), "#F85149")
+            preview = str(request.arguments.get("_apercu", ""))
+            first, _, command = preview.partition("\n")
+            tk.Label(self.window, text=first, bg=COLORS["surface"], fg=color, font=(FONT, 10, "bold"),
+                     wraplength=460, justify="left").pack(anchor="w", pady=(2, 6))
+            box = tk.Text(self.window, height=min(6, 1 + len(command) // 60), width=58, wrap="char",
+                          bg="#0B0B0F", fg="#E6EDF3", relief="flat", font=("DejaVu Sans Mono", 10),
+                          highlightthickness=1, highlightbackground=color, padx=10, pady=8)
+            box.insert("1.0", command)
+            box.configure(state="disabled")
+            box.pack(anchor="w", pady=(0, 6))
+            tk.Label(self.window, text="C'est toi qui as le dernier mot : lis la commande avant d'autoriser.",
+                     bg=COLORS["surface"], fg=COLORS["muted"], font=(FONT, 9)).pack(anchor="w")
         tk.Label(self.window, text="Rien ne se fait sans ton accord. Refuser est le choix par défaut.",
                  bg=COLORS["surface"], fg=COLORS["muted"], font=(FONT, 9)).pack(anchor="w", pady=(0, 22))
 
@@ -1628,6 +1653,17 @@ class IosIAGui:
                            activebackground=COLORS["surface"], activeforeground=COLORS["accent_light"],
                            font=(FONT, 10)).pack(side="left", padx=(0, 16))
 
+        tk.Label(window, text="Mode magique ✨", bg=COLORS["surface"], fg=COLORS["text"],
+                 font=(FONT, 11, "bold")).pack(anchor="w")
+        magic = tk.BooleanVar(value=_magic_enabled())
+        tk.Checkbutton(window, text="Claude peut proposer de vraies commandes (tu valides chacune)",
+                       variable=magic, bg=COLORS["surface"], fg=COLORS["text"],
+                       selectcolor=COLORS["surface_alt"], activebackground=COLORS["surface"],
+                       activeforeground=COLORS["accent_light"], font=(FONT, 10)).pack(anchor="w", pady=(4, 0))
+        tk.Label(window, text="Seulement avec le cerveau Claude. L'IA locale garde ses pouvoirs connus.\n"
+                              "🟢 regarde · 🟠 modifie · 🔴 dangereuse = refusée pour l'instant.",
+                 bg=COLORS["surface"], fg=COLORS["muted"], font=(FONT, 9), justify="left").pack(anchor="w", pady=(2, 14))
+
         tk.Label(window, text="Ton prénom (salutation)", bg=COLORS["surface"], fg=COLORS["text"],
                  font=(FONT, 11, "bold")).pack(anchor="w")
         name = tk.Entry(window, bg=COLORS["surface_alt"], fg=COLORS["accent_light"], relief="flat",
@@ -1643,6 +1679,14 @@ class IosIAGui:
             old_style = self.prefs.get("dock_style", "bords")
             self.prefs["dock_style"] = self._dock_style_var.get()
             save_interface_prefs(self.prefs)
+            if magic.get() != _magic_enabled():
+                try:
+                    from .permissions import PermissionPolicy
+                    PermissionPolicy.add_missing_defaults()
+                    PermissionPolicy.set_permission("run_command", "confirm" if magic.get() else "deny")
+                except (OSError, ValueError) as exc:
+                    from tkinter import messagebox
+                    messagebox.showerror("ios-ia", f"Impossible de changer le mode magique : {exc}", parent=window)
             window.destroy()
             if new_mode != self.mode or (self.mode == "bureau" and old_style != self.prefs["dock_style"]):
                 self.mode = new_mode

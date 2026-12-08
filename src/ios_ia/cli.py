@@ -80,6 +80,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Linux : retirer ios-ia du menu, du dock et du démarrage",
     )
     parser.add_argument(
+        "--mode-magique",
+        choices=("oui", "non"),
+        help="activer ou désactiver le mode magique : Claude propose de vraies commandes, "
+             "que tu valides une à une",
+    )
+    parser.add_argument(
         "--maj-permissions",
         action="store_true",
         help="ajouter à permissions.json les nouvelles actions d'ios-ia (sans changer tes réglages)",
@@ -157,6 +163,19 @@ def main(argv: list[str] | None = None) -> int:
             bureau.install_ilot()
             print("La pastille ios-ia apparaîtra en haut au centre de l'écran à chaque session.")
             print("Pour la voir tout de suite : ios-ia-gui --ilot &")
+        return 0
+    if getattr(args, "mode_magique", None):
+        from .permissions import PermissionPolicy
+
+        PermissionPolicy.add_missing_defaults(args.permissions)
+        path = PermissionPolicy.set_permission("run_command", "confirm" if args.mode_magique == "oui" else "deny",
+                                               args.permissions)
+        if args.mode_magique == "oui":
+            print("Mode magique activé : Claude pourra proposer des commandes ; chacune te sera montrée")
+            print("et ne s'exécutera qu'avec ta permission. Les commandes dangereuses restent refusées.")
+        else:
+            print("Mode magique désactivé : ios-ia garde seulement ses pouvoirs connus.")
+        print(f"({path})")
         return 0
     if args.maj_permissions:
         from .permissions import DEFAULT_PERMISSIONS, PermissionPolicy

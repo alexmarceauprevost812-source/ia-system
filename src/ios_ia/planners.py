@@ -72,6 +72,21 @@ N'ajoute jamais de commande shell, de code ou de champ supplémentaire.
 """
 
 
+# Le cerveau Claude, et LUI SEUL, peut aussi proposer une vraie commande (le mode
+# magique). Le service refuse run_command venant de tout autre cerveau.
+CLAUDE_PROMPT = SYSTEM_PROMPT.replace(
+    "N'ajoute jamais de commande shell, de code ou de champ supplémentaire.",
+    """Si (et seulement si) aucune action ci-dessus ne peut faire ce que l'utilisateur demande, tu peux
+proposer UNE commande avec :
+- run_command : {"commande": "la commande exacte", "explication": "ce qu'elle fait, en français simple"}
+  L'utilisateur verra la commande et devra la valider. Système : Linux (bash) dans LexOS, PowerShell sous Windows.
+  Préfère les commandes qui regardent sans rien changer. Une seule commande courte et lisible.
+  Jamais de sudo, su, rm, formatage, téléchargement exécuté (curl | sh), ni de secrets : ce serait refusé.
+  N'utilise run_command que si l'utilisateur demande clairement une action sur son ordinateur.
+N'ajoute jamais de champ supplémentaire.""",
+)
+
+
 def extract_json_object(text: str) -> dict[str, Any]:
     """Extrait un objet JSON même si le modèle ajoute du texte autour."""
 
@@ -254,7 +269,7 @@ class ClaudePlanner:
             "--model",
             self.model,
             "--system-prompt",
-            SYSTEM_PROMPT,
+            CLAUDE_PROMPT,
             # Claude ne reçoit aucun outil : il propose seulement une intention.
             "--tools",
             "",

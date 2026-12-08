@@ -190,3 +190,15 @@ L’IA ne reçoit **aucune commande shell générale**. Chaque action possède u
 ## Licence
 
 Projet publié sous licence MIT. Voir [LICENSE](LICENSE).
+
+## Mode magique ✨ (Claude propose, tu décides)
+
+Avec le cerveau **Claude**, ios-ia peut proposer une vraie commande quand aucun pouvoir connu ne suffit.
+L'humain garde toujours le dernier mot :
+
+- désactivé par défaut — Réglages › « Mode magique », ou `ios-ia --mode-magique oui` ;
+- chaque commande est **montrée telle quelle** et ne s'exécute qu'après « Autoriser » ;
+- 🟢 regarde seulement · 🟠 modifie quelque chose · 🔴 dangereuse (sudo, effacer, disques,
+  code téléchargé, secrets…) = refusée ;
+- l'IA locale (Ollama) ne peut jamais proposer de commande : le service la refuse ;
+- durée limitée (2 min), sortie limitée, chaque commande est inscrite au journal.
