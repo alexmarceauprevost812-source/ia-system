@@ -95,6 +95,85 @@ _BROAD_DELETE = re.compile(
 )
 
 
+# Dossiers connus : écrits EN TOUTES LETTRES avant le classement, pour que la personne
+# signe le vrai chemin (et qu'une variable vide ne puisse jamais devenir « / »).
+_CSIDL = {"mydocuments": 5, "personal": 5, "desktop": 0, "desktopdirectory": 16, "mymusic": 13,
+          "myvideos": 14, "mypictures": 39, "userprofile": 40}
+
+
+def known_folder(name: str) -> str | None:
+    key = name.strip().strip("'\"").lower()
+    home = Path.home()
+    if key in {"downloads", "telechargements"}:
+        return str(home / "Downloads")
+    if key not in _CSIDL:
+        return None
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            buf = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.shell32.SHGetFolderPathW(0, _CSIDL[key], 0, 0, buf) == 0 and buf.value:
+                return buf.value
+        except (OSError, AttributeError):
+            pass
+    fallback = {5: "Documents", 0: "Desktop", 16: "Desktop", 13: "Music", 14: "Videos", 39: "Pictures", 40: ""}
+    return str(home / fallback[_CSIDL[key]]) if fallback[_CSIDL[key]] else str(home)
+
+
+def expand_known_paths(command: str) -> str:
+    """Remplace $HOME, $env:USERPROFILE, ${HOME} et GetFolderPath('MyDocuments') par le vrai chemin."""
+    home = str(Path.home())
+
+    def folder(match: re.Match) -> str:
+        return known_folder(match.group(1)) or match.group(0)
+
+    text = re.sub(r"\$\(\s*\[(?:System\.)?Environment\]::GetFolderPath\(\s*['\"]?(\w+)['\"]?\s*\)\s*\)",
+                  folder, command, flags=re.I)
+    text = re.sub(r"\[(?:System\.)?Environment\]::GetFolderPath\(\s*['\"]?(\w+)['\"]?\s*\)", folder, text, flags=re.I)
+    text = re.sub(r"\$env:(?:USERPROFILE|HOME)\b|\$\{HOME\}|\$HOME\b", lambda _m: home, text, flags=re.I)
+    return text
+
+
+_DELETE_WORD = re.compile(r"\brm\b|\brmdir\b|\bunlink\b|remove-item|\bdel\b|\berase\b|\brd\b")
+
+
+def _norm(path: str) -> str:
+    return path.strip().strip("'\"").replace("/", "\\").rstrip("\\").lower()
+
+
+def _protected_paths() -> set[str]:
+    home = Path.home()
+    names = ["Documents", "Desktop", "Downloads", "Pictures", "Music", "Videos", "OneDrive", "AppData",
+             "Bureau", "Téléchargements", "Images", "Musique", "Vidéos"]
+    found = {_norm(str(home))} | {_norm(str(home / n)) for n in names}
+    for key in _CSIDL:
+        path = known_folder(key)
+        if path:
+            found.add(_norm(path))
+    for onedrive in ("OneDrive",):
+        for n in ("Documents", "Desktop", "Pictures", "Bureau", "Images"):
+            found.add(_norm(str(home / onedrive / n)))
+    return found
+
+
+def _deletes_protected(text: str) -> bool:
+    """Effacer un dossier perso entier (Documents, Bureau…) ou presque la racine : jamais."""
+    if not _DELETE_WORD.search(text.lower()):
+        return False
+    protected = _protected_paths()
+    for token in re.findall(r"\"[^\"]+\"|'[^']+'|\S+", text):
+        if token.startswith("-"):
+            continue
+        path = _norm(token)
+        if path in protected:
+            return True
+        # Windows : C:\, C:\Users, C:\Windows… (deux niveaux ou moins)
+        if re.fullmatch(r"[a-z]:(\\[^\\]+)?", path) or re.fullmatch(r"[a-z]:\\users\\[^\\]+", path):
+            return True
+    return False
+
+
 def signature_ok(typed: str, color: str = GREEN) -> bool:
     """La « signature » du mode magique : taper le mot au complet (o, y, ok ne suffisent pas).
 
@@ -155,7 +234,7 @@ def classify(command: str) -> tuple[str, str]:
     for pattern, reason in FORBIDDEN_PATTERNS:
         if re.search(pattern, low):
             return FORBIDDEN, reason
-    if _BROAD_DELETE.search(low):
+    if _BROAD_DELETE.search(low) or _deletes_protected(text):
         return FORBIDDEN, "effacerait trop large (dossier perso, racine ou étoile *)"
     for pattern, reason in RED_PATTERNS:
         if re.search(pattern, low):

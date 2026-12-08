@@ -60,6 +60,27 @@ class ClassifyTests(unittest.TestCase):
         ok, out = magie.run("head -c 20000 /dev/zero | tr '\\0' a")
         self.assertLess(len(out), magie.MAX_OUTPUT + 200)
 
+    def test_known_paths_are_written_out(self):
+        home = str(Path.home())
+        cmd = "Remove-Item -LiteralPath \"$([Environment]::GetFolderPath('MyDocuments'))\\Test-Magie\" -Recurse"
+        out = magie.expand_known_paths(cmd)
+        self.assertNotIn("$", out)
+        self.assertIn("Test-Magie", out)
+        self.assertEqual(magie.classify(out)[0], magie.RED)
+        self.assertEqual(magie.expand_known_paths("ls $HOME/x ${HOME} $env:USERPROFILE"),
+                         f"ls {home}/x {home} {home}")
+        # Le dossier perso lui-même reste interdit, même écrit en toutes lettres.
+        self.assertEqual(magie.classify(magie.expand_known_paths("rm -rf $HOME"))[0], magie.FORBIDDEN)
+        self.assertEqual(magie.classify(magie.expand_known_paths("rm -rf $HOME/"))[0], magie.FORBIDDEN)
+        docs = magie.known_folder("MyDocuments")
+        for cmd in (f'Remove-Item -LiteralPath "{docs}" -Recurse', f'Remove-Item "{home}" -Recurse',
+                    'Remove-Item "C:\\Users\\Alexm" -Recurse', "Remove-Item C:\\Windows -Recurse",
+                    'rd /s /q "C:\\Program Files"', f"rm -r {home}/Desktop", f"rm -r {home}/Downloads/"):
+            self.assertEqual(magie.classify(cmd)[0], magie.FORBIDDEN, cmd)
+        self.assertEqual(magie.classify(f'Remove-Item "{docs}\\Test-Magie" -Recurse')[0], magie.RED)
+        # Une autre variable reste interdite pour effacer.
+        self.assertEqual(magie.classify(magie.expand_known_paths("rm -rf $DOSSIER/x"))[0], magie.FORBIDDEN)
+
     def test_windows_output_is_utf8(self):
         with mock.patch.object(magie.os, "name", "nt"):
             argv = magie.shell_argv("Get-Date")

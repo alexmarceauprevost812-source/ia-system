@@ -125,6 +125,7 @@ class SystemService:
         why = request.arguments.get("explication", "")
         if not isinstance(command, str) or not command.strip() or not isinstance(why, str):
             return self._finish(request, ActionResult(False, "Commande proposée invalide."), "refusee", brain)
+        command = magie.expand_known_paths(command)
         color, reason = magie.classify(command)
         if color == magie.FORBIDDEN:
             return self._finish(request, ActionResult.refusal(

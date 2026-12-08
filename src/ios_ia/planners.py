@@ -81,6 +81,7 @@ proposer UNE commande avec :
 - run_command : {"commande": "la commande exacte", "explication": "ce qu'elle fait, en français simple"}
   L'utilisateur verra la commande et devra la valider. Système : Linux (bash) dans LexOS, PowerShell sous Windows.
   Préfère les commandes qui regardent sans rien changer. Une seule commande courte et lisible.
+  Pour effacer, écris le chemin complet en toutes lettres ($HOME et GetFolderPath sont acceptés, aucune autre variable).
   Effacer, fermer un programme ou redémarrer est permis seulement sur une cible PRÉCISE (ex. rm ~/Téléchargements/vieux.zip) :
   l'utilisateur devra signer « OUI » en majuscules. Jamais de sudo, su, formatage de disque, étoile * ni dossier
   entier (~, /, .) à effacer, téléchargement exécuté (curl | sh), code caché ou secrets : ce serait refusé.
