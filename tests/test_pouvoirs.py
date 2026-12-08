@@ -251,7 +251,8 @@ class LexosCommandTests(unittest.TestCase):
     def setUp(self):
         self.calls = []
         self.broker = ActionBroker(execute=True, system="linux",
-                                   lexos_runner=lambda argv: self.calls.append(argv) or None)
+                                   lexos_runner=lambda argv: self.calls.append(argv) or None,
+                                   brightness_checker=lambda level: True)
         self.service = SystemService(broker=self.broker)
 
     def test_brightness_in_safe_range(self):
@@ -312,20 +313,30 @@ class LinuxFallbackTests(unittest.TestCase):
         self.assertIn(["/usr/bin/xrandr", "--output", "HDMI-1", "--brightness", "0.50"], calls)
         self.assertFalse(any("DP-1" in call for call in calls))
 
-    def test_brightness_that_does_not_change_is_reported_honestly(self):
+    def test_brightness_is_never_announced_without_proof(self):
+        calls = []
+        for checked, ok, phrase in ((True, True, "réglée à 50"), (False, False, "n'a pas changé"),
+                                    (None, True, "je ne peux pas vérifier")):
+            broker = ActionBroker(execute=True, lexos_runner=lambda argv: calls.append(argv) or None,
+                                  brightness_checker=lambda level, c=checked: c)
+            result = SystemService(broker=broker).dispatch(ActionRequest("lexos_luminosite", {"niveau": 50}))
+            self.assertEqual(result.ok, ok)
+            self.assertIn(phrase, result.message)
+
+    def test_verify_reads_xrandr(self):
         from unittest import mock
         from ios_ia import pouvoirs
 
         class Done:
             returncode = 0
-            stdout = "screen connected 1920x1080+0+0\n\tBrightness: 1.0\n"
             stderr = ""
+            def __init__(self, out): self.stdout = out
 
-        which = lambda name: "/usr/bin/xrandr" if name == "xrandr" else None
-        with mock.patch.object(pouvoirs.shutil, "which", which), \
-             mock.patch.object(pouvoirs.subprocess, "run", lambda argv, **k: Done()):
-            error = pouvoirs.run_lexos_command(["lexos-brightness", "50"])
-        self.assertIn("n'a pas changé", error)
+        which = lambda name: "/usr/bin/xrandr"
+        for out, expected in (("\tBrightness: 0.50\n", True), ("\tBrightness: 1.0\n", False), ("screen 0\n", None)):
+            with mock.patch.object(pouvoirs.shutil, "which", which), \
+                 mock.patch.object(pouvoirs.subprocess, "run", lambda argv, o=out, **k: Done(o)):
+                self.assertEqual(pouvoirs.verify_brightness(50), expected, out)
 
     def test_capture_uses_xfce_tool_without_lexos(self):
         from unittest import mock

@@ -78,6 +78,7 @@ class ActionBroker:
         home: Path | str | None = None,
         folder_opener=None,
         lexos_runner=None,
+        brightness_checker=None,
     ) -> None:
         self.root = Path(root or Path.cwd()).resolve()
         self.execute = execute
@@ -95,6 +96,7 @@ class ActionBroker:
         self.home = Path(home) if home else None
         self.folder_opener = folder_opener or pouvoirs.open_folder
         self.lexos_runner = lexos_runner or pouvoirs.run_lexos_command
+        self.brightness_checker = brightness_checker or pouvoirs.verify_brightness
 
     def dispatch(
         self, request: ActionRequest, execute: bool | None = None
@@ -275,7 +277,23 @@ class ActionBroker:
         error = self.lexos_runner(["lexos-brightness", str(niveau)])
         if error:
             return ActionResult(False, error)
-        return ActionResult(True, f"Luminosité réglée à {niveau} %.", {"niveau": niveau})
+        applied = self.brightness_checker(niveau)
+        if applied is False:
+            return ActionResult(
+                False,
+                "Ton écran n'a pas changé : dans le Portail (machine virtuelle) ou sur une TV en "
+                "HDMI, Linux ne peut pas régler la luminosité. Utilise la télécommande de ta TV "
+                "ou les réglages d'affichage de Windows.",
+            )
+        if applied is None:
+            return ActionResult(
+                True,
+                f"Commande envoyée (luminosité {niveau} %), mais je ne peux pas vérifier si ton "
+                "écran l'a appliquée : un écran virtuel (Portail) ou une TV en HDMI l'ignore "
+                "souvent. Si rien n'a changé, utilise la télécommande de ta TV.",
+                {"niveau": niveau, "verified": False},
+            )
+        return ActionResult(True, f"Luminosité réglée à {niveau} %.", {"niveau": niveau, "verified": True})
 
     def _lexos_capture(self, arguments: dict[str, Any], execute: bool | None = None) -> ActionResult:
         if not self._execution_allowed(execute):
