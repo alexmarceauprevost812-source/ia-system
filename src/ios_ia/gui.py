@@ -179,7 +179,13 @@ class ActionConfirmDialog:
         self.window.configure(bg=COLORS["surface"], padx=28, pady=24,
                               highlightthickness=2, highlightbackground=COLORS["accent"])
         self.window.resizable(False, False)
-        self.window.transient(parent)
+        # Avec l'îlot seul, la fenêtre principale est cachée : une fenêtre « transient »
+        # d'une fenêtre cachée reste cachée elle aussi (Windows) — la demande
+        # d'autorisation devenait invisible et ios-ia attendait. On ne l'attache
+        # donc à la fenêtre principale que si celle-ci est affichée.
+        visible_parent = parent.winfo_viewable()
+        if visible_parent:
+            self.window.transient(parent)
         self.window.protocol("WM_DELETE_WINDOW", self._refuse)
         self.window.bind("<Escape>", lambda event: self._refuse())
 
@@ -203,9 +209,17 @@ class ActionConfirmDialog:
                   relief="flat", padx=24, pady=9, font=(FONT, 10, "bold")).pack(side="right")
 
         self.window.update_idletasks()
-        x = parent.winfo_rootx() + (parent.winfo_width() - self.window.winfo_width()) // 2
-        y = parent.winfo_rooty() + (parent.winfo_height() - self.window.winfo_height()) // 2
+        if visible_parent:
+            x = parent.winfo_rootx() + (parent.winfo_width() - self.window.winfo_width()) // 2
+            y = parent.winfo_rooty() + (parent.winfo_height() - self.window.winfo_height()) // 2
+        else:   # centrée sur l'écran, juste sous l'îlot
+            x = (self.window.winfo_screenwidth() - self.window.winfo_width()) // 2
+            y = max(120, (self.window.winfo_screenheight() - self.window.winfo_height()) // 3)
         self.window.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        # Toujours DEVANT : une demande d'autorisation ne doit jamais se cacher.
+        self.window.attributes("-topmost", True)
+        self.window.lift()
+        self.window.focus_force()
         self.window.grab_set()
         refuse.focus_set()
         parent.wait_window(self.window)
