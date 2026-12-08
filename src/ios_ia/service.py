@@ -49,6 +49,7 @@ class SystemService:
         request: ActionRequest,
         confirm=None,
         brain: str | None = None,
+        untrusted: bool = False,
     ) -> ActionResult:
         reload = getattr(self.policy, "reload_if_changed", None)
         if callable(reload):
@@ -56,7 +57,7 @@ class SystemService:
         if request.name == "run_routine":
             return self._routine(request, confirm, brain)
         if request.name in {"run_command", "run_plan"}:
-            return self._magic(request, confirm, brain)
+            return self._magic(request, confirm, brain, untrusted)
         permission = self.policy.for_action(request.name)
         if permission == Permission.DENY:
             message = f"Action refusée : {request.name!r} n'est pas autorisée."
@@ -108,7 +109,7 @@ class SystemService:
         result = self.broker.dispatch(request)
         return self._finish(request, result, "autorisee", brain)
 
-    def _magic(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
+    def _magic(self, request: ActionRequest, confirm, brain: str | None, untrusted: bool = False) -> ActionResult:
         """Le mode magique : Claude propose une commande (ou un plan), la personne le VOIT et signe."""
         from . import magie
 
@@ -142,9 +143,24 @@ class SystemService:
                     f"{reason}). Même avec ta signature, ios-ia ne fera jamais ça."
                     f"{' Aucune étape n’a été faite.' if plan else ''}\nCommande proposée : {command[:300]}"),
                     "refusee", brain)
+            if untrusted and magie.touches_network(command):
+                return self._finish(request, ActionResult.refusal(
+                    f"{'Plan refusé' if plan else 'Commande refusée'} ({label}⛔ règle du trio mortel) : la "
+                    "conversation contient du contenu pas fiable (texte collé, lien, fichier téléchargé), alors "
+                    "ios-ia coupe tout ce qui envoie ou reçoit par Internet. Commence une nouvelle conversation "
+                    f"si c'est vraiment toi qui le veux.\nCommande proposée : {command[:300]}"), "refusee", brain)
             trash = magie.trash_targets(command) if color == magie.RED else None
             steps.append((command, color, reason, trash, entry.get("explication", "").strip()))
         color = magie.worst([c for _cmd, c, _r, _t, _w in steps])
+        import time as _time
+        now = _time.monotonic()
+        recent = [t for t in getattr(self, "_magic_times", []) if now - t < 60]
+        if len(recent) + len(steps) > magie.MAX_PER_MINUTE:
+            return self._finish(request, ActionResult.refusal(
+                f"Pause de sécurité : plus de {magie.MAX_PER_MINUTE} commandes dans la même minute. "
+                "Attends un peu avant de continuer."), "refusee", brain)
+        red_targets = next((t for _cmd, c, _r, t, _w in steps if c == magie.RED and t), None)
+        defi = magie.challenge(color, red_targets, untrusted)
         if plan:
             lines = [f"{magie.LABELS[color]} — plan de {len(steps)} étapes : {why.strip()[:200] or 'proposé par Claude'}"]
             lines.append("Une seule signature pour tout le plan ; il s'arrête à la première erreur.")
@@ -163,12 +179,20 @@ class SystemService:
                 head += "\n🗑️ ios-ia l'envoie à la CORBEILLE (récupérable), il ne l'efface pas pour de bon."
             elif color == magie.RED:
                 head += f"\nAttention : {reason}. Ça ne se défait pas toujours."
+            touched = magie.touched_paths(command) if color == magie.ORANGE else []
+            if touched:
+                head += "\n📁 Touche à : " + " · ".join(touched)
             details = f"{head}\n$ {command}"
         if not self.broker.execute:
             return self._finish(request, ActionResult(True, f"Simulation (rien n'est exécuté) :\n{details}",
                                                       {"simulated": True}), "simulation", brain)
+        if untrusted:
+            first, _, rest = details.partition("\n")
+            details = (f"{first}\n⚠️ Contenu pas fiable dans la conversation (texte collé, lien ou fichier) : "
+                       f"vérifie que c'est bien TOI qui veux ça.\n{rest}")
         # Toujours une confirmation, même si le fichier de permissions dit « allow ».
-        shown = ActionRequest(request.name, {**request.arguments, "_apercu": details, "_couleur": color})
+        shown = ActionRequest(request.name, {**request.arguments, "_apercu": details, "_couleur": color,
+                                             "_defi": defi, "_pas_fiable": bool(untrusted)})
         if confirm is None:
             return self._finish(request, ActionResult(False, f"Confirmation requise pour {what}.",
                                                       {"confirmation_required": True}), "confirmation_requise", brain)
@@ -176,19 +200,33 @@ class SystemService:
             done = "Plan annulé" if plan else "Commande annulée"
             return self._finish(request, ActionResult(True, f"{done} : rien n'a été exécuté.",
                                                       {"cancelled": True}), "annulee", brain)
-        lines, all_ok = [], True
-        for number, (command, _c, _r, trash, _w) in enumerate(steps, 1):
-            ok, output = magie.to_trash(trash) if trash else magie.run(command)
-            mark = "✓" if ok else "✗"
-            prefix = f"{number}. " if plan else ""
-            lines.append(f"{prefix}{mark} $ {command}\n{output}")
-            if not ok:
-                all_ok = False
-                if plan and number < len(steps):
-                    lines.append(f"Plan arrêté à l'étape {number} : les étapes {number + 1} à {len(steps)} "
+        lines, all_ok, external = [], True, False
+        magie.clear_progress()
+        try:
+            for number, (command, c, _r, trash, _w) in enumerate(steps, 1):
+                prefix = f"{number}. " if plan else ""
+                if magie.stop_requested():
+                    all_ok = False
+                    lines.append(f"■ Arrêté par toi avant l'étape {number} : les étapes {number} à {len(steps)} "
                                  "n'ont pas été faites.")
-                break
-        return self._finish(request, ActionResult(all_ok, "\n".join(lines), {"couleur": color}), "autorisee", brain)
+                    break
+                magie.write_progress(number, len(steps), command, c)
+                self._magic_times = [t for t in getattr(self, "_magic_times", []) if _time.monotonic() - t < 60]
+                self._magic_times.append(_time.monotonic())
+                ok, output = magie.to_trash(trash) if trash else magie.run(command, should_stop=magie.stop_requested)
+                external = external or magie.reads_untrusted(command)
+                mark = "✓" if ok else "✗"
+                lines.append(f"{prefix}{mark} $ {command}\n{output}")
+                if not ok:
+                    all_ok = False
+                    if plan and number < len(steps):
+                        lines.append(f"Plan arrêté à l'étape {number} : les étapes {number + 1} à {len(steps)} "
+                                     "n'ont pas été faites.")
+                    break
+        finally:
+            magie.clear_progress()
+        result = ActionResult(all_ok, "\n".join(lines), {"couleur": color, "contenu_externe": external})
+        return self._finish(request, result, "autorisee", brain)
 
     def _routine(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
         """Une routine : toute la liste montrée, UNE permission pour le groupe.

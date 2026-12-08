@@ -23,6 +23,7 @@ TIMEOUT_S = 120
 MAX_OUTPUT = 6000
 MAX_COMMAND = 600
 MAX_STEPS = 6
+MAX_PER_MINUTE = 10
 
 GREEN, ORANGE, RED, FORBIDDEN = "vert", "orange", "rouge", "interdit"
 LABELS = {GREEN: "🟢 lecture seulement", ORANGE: "🟠 modifie quelque chose", RED: "🔴 dangereuse",
@@ -299,26 +300,55 @@ def shell_argv(command: str) -> list[str]:
     return [shell, "-c", command]
 
 
-def run(command: str, timeout: int = TIMEOUT_S) -> tuple[bool, str]:
-    """Exécute la commande déjà VALIDÉE. Rien n'est lu au clavier ; durée et sortie limitées."""
+def _kill(proc: subprocess.Popen) -> None:
+    """Coupe la commande ET ce qu'elle a lancé."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False)
+        else:
+            os.killpg(proc.pid, 9)
+    except OSError:
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def run(command: str, timeout: int = TIMEOUT_S, should_stop=None) -> tuple[bool, str]:
+    """Exécute la commande déjà SIGNÉE. Rien n'est lu au clavier ; durée et sortie limitées ;
+    should_stop() est vérifié 5 fois par seconde (le bouton STOP)."""
+    import tempfile
+    import time
+
     env = os.environ.copy()
     local_bin = str(Path.home() / ".local" / "bin")
     if local_bin not in env.get("PATH", ""):
         env["PATH"] = local_bin + os.pathsep + env.get("PATH", "")
     env.pop("SUDO_ASKPASS", None)
-    try:
-        done = subprocess.run(shell_argv(command), cwd=str(Path.home()), stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=timeout, env=env, check=False)
-    except subprocess.TimeoutExpired:
-        return False, f"Arrêtée : la commande a dépassé {timeout} secondes."
-    except OSError as exc:
-        return False, f"Impossible de lancer la commande : {exc}"
-    output = (done.stdout or "") + (("\n" + done.stderr) if done.stderr.strip() else "")
-    output = output.strip() or "(aucune sortie)"
+    extra = {} if os.name == "nt" else {"start_new_session": True}
+    with tempfile.TemporaryFile() as out:
+        try:
+            proc = subprocess.Popen(shell_argv(command), cwd=str(Path.home()), stdin=subprocess.DEVNULL,
+                                    stdout=out, stderr=subprocess.STDOUT, env=env, **extra)
+        except OSError as exc:
+            return False, f"Impossible de lancer la commande : {exc}"
+        start = time.monotonic()
+        while proc.poll() is None:
+            if should_stop is not None and should_stop():
+                _kill(proc)
+                proc.wait()
+                return False, "■ Arrêtée par toi : la commande a été coupée."
+            if time.monotonic() - start > timeout:
+                _kill(proc)
+                proc.wait()
+                return False, f"Arrêtée : la commande a dépassé {timeout} secondes."
+            time.sleep(0.2)
+        out.seek(0)
+        output = out.read().decode("utf-8", errors="replace").strip() or "(aucune sortie)"
     if len(output) > MAX_OUTPUT:
         output = output[:MAX_OUTPUT] + f"\n… ({len(output) - MAX_OUTPUT} caractères de plus, coupés)"
-    return done.returncode == 0, output
+    return proc.returncode == 0, output
 
 
 # --- Corbeille : effacer = mettre à la corbeille (récupérable) --------------------------
@@ -412,3 +442,132 @@ def to_trash(paths: list[Path]) -> tuple[bool, str]:
             lines.append(f"✗ {path} : {exc}")
     lines.append("Tu peux le récupérer dans la corbeille." if ok else "Rien n'a été effacé pour de bon.")
     return ok, "\n".join(lines)
+
+
+# --- Règle du « trio mortel » -----------------------------------------------------------
+# Un agent devient dangereux quand il a en même temps : des données privées, du contenu
+# pas fiable, et un moyen d'envoyer vers l'extérieur. Si la conversation a touché du
+# contenu pas fiable, ios-ia coupe le troisième morceau : plus de commandes réseau.
+
+_NETWORK = re.compile(
+    r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|scp|sftp|ftp|ssh|nc|ncat|netcat|telnet|"
+    r"send-mailmessage|start-bitstransfer|bitsadmin|certutil|ollama\s+push|rsync\s+\S*::|"
+    r"git\s+(push|clone|pull|fetch|remote)|python3?\s+-m\s+http|net\s+use|new-psdrive|mail|sendmail)\b", re.I)
+_FETCH = re.compile(r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|git\s+(clone|pull|fetch)|"
+                    r"start-bitstransfer)\b", re.I)
+_DOWNLOADS = re.compile(r"downloads|t[ée]l[ée]chargements", re.I)
+
+
+def touches_network(command: str) -> bool:
+    return bool(_NETWORK.search(command))
+
+
+def reads_untrusted(command: str) -> bool:
+    """La sortie de cette commande vient du web ou d'un fichier téléchargé : pas fiable."""
+    return bool(_FETCH.search(command)) or (bool(_DOWNLOADS.search(command))
+                                            and bool(re.search(r"\b(cat|type|get-content|more|less|head|tail)\b",
+                                                               command, re.I)))
+
+
+def untrusted_message(text: str) -> bool:
+    """Le message contient-il du contenu qui ne vient pas de la personne (texte collé, lien, fichier joint) ?"""
+    if not isinstance(text, str):
+        return False
+    return (len(text) > 400 or bool(re.search(r"https?://|www\.", text, re.I))
+            or bool(re.search(r"\[(fichier|joint|image|document)[^\]]*\]", text, re.I)))
+
+
+# --- Défi de signature ---------------------------------------------------------------------
+
+def challenge(color: str, targets: list[Path] | None, untrusted: bool = False) -> str:
+    """Ce que la personne doit taper pour signer.
+
+    🟢 🟠 → « oui » ; 🔴 qui efface → le NOM de ce qui sera effacé (on le lit pour le taper) ;
+    autre 🔴, ou 🟠 après du contenu pas fiable → « OUI » en majuscules.
+    """
+    if color == RED and targets:
+        return targets[0].name or str(targets[0])
+    if color == RED or (untrusted and color == ORANGE):
+        return "OUI"
+    return "oui"
+
+
+def challenge_ok(typed: str, expected: str) -> bool:
+    if not isinstance(typed, str) or not expected:
+        return False
+    if expected == "oui":
+        return typed.strip().lower() == "oui"
+    return typed.strip().strip("«»\"' ") == expected
+
+
+def touched_paths(command: str) -> list[str]:
+    """Les chemins écrits dans la commande (pour montrer « ça touche à : … » avant de signer)."""
+    found = []
+    for token in re.findall(r'"[^"]+"|\'[^\']+\'|\S+', command):
+        bare = token.strip("'\"")
+        if (("\\" in bare or "/" in bare or bare.startswith("~")) and not bare.startswith("-")
+                and not re.match(r"https?://", bare)) and bare not in found:
+            found.append(bare)
+    return found[:5]
+
+
+# --- Plan en marche : étape en cours et bouton STOP ----------------------------------------
+
+def _state_dir() -> Path:
+    from .permissions import default_config_dir
+
+    folder = default_config_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def progress_path() -> Path:
+    return _state_dir() / "magie-en-cours.json"
+
+
+def stop_path() -> Path:
+    return _state_dir() / "magie-stop"
+
+
+def write_progress(step: int, total: int, command: str, color: str) -> None:
+    import json
+    import time
+
+    try:
+        progress_path().write_text(json.dumps({"etape": step, "total": total, "commande": command[:200],
+                                               "couleur": color, "debut": time.time()}, ensure_ascii=False),
+                                   encoding="utf-8")
+    except OSError:
+        pass
+
+
+def read_progress() -> dict | None:
+    import json
+
+    try:
+        data = json.loads(progress_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def clear_progress() -> None:
+    for path in (progress_path(), stop_path()):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def request_stop() -> bool:
+    """Le bouton STOP : demande au service de couper la commande en cours. Vrai si un plan tournait."""
+    running = progress_path().exists()
+    try:
+        stop_path().write_text("stop", encoding="utf-8")
+    except OSError:
+        return False
+    return running
+
+
+def stop_requested() -> bool:
+    return stop_path().exists()

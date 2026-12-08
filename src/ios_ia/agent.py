@@ -24,6 +24,7 @@ class Agent:
         reset = getattr(self.planner, "reset", None)
         if callable(reset):
             reset()
+        self.untrusted = False   # nouvelle conversation : le contenu pas fiable est oublié
 
     def close(self) -> None:
         close = getattr(self.service, "close", None)
@@ -48,10 +49,22 @@ class Agent:
         """should_continue : vérifié APRÈS la réflexion de l'IA et AVANT toute action.
         Si la personne a cliqué « Arrêter » entre les deux, rien n'est fait."""
         go_on = should_continue or (lambda: True)
+        from .magie import untrusted_message
+
+        # Règle du trio mortel : une fois du contenu pas fiable dans la conversation, ça reste
+        # marqué jusqu'à « Nouvelle conversation ». C'est l'agent qui le sait, pas l'IA.
+        if untrusted_message(text):
+            self.untrusted = True
         try:
             request = self.planner.plan(text)
             if not go_on():
                 return self._stopped()
+            if request.name in {"run_command", "run_plan"}:
+                result = self.service.dispatch(request, confirm=confirm, brain=self._brain_name(),
+                                               untrusted=getattr(self, "untrusted", False))
+                if result.data.get("contenu_externe"):
+                    self.untrusted = True
+                return result
             return self.service.dispatch(
                 request, confirm=confirm, brain=self._brain_name()
             )

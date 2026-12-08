@@ -299,6 +299,126 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class SprintUnTests(unittest.TestCase):
+    """Signatures moins réflexes, trio mortel, STOP."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {"IOS_IA_CONFIG_DIR": self.tmp.name, "XDG_DATA_HOME": self.tmp.name})
+        self.env.start()
+        self.path = Path(self.tmp.name) / "permissions.json"
+        PermissionPolicy.from_file(self.path)
+        PermissionPolicy.set_permission("run_command", "confirm", self.path)
+        self.service = SystemService(ActionBroker(execute=True, appearance=MemoryAppearanceStore(),
+                                                  wallpaper_applier=lambda p: None),
+                                     policy=PermissionPolicy.from_file(self.path))
+        self.asked = []
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def yes(self, request):
+        self.asked.append(request)
+        return True
+
+    def ask(self, cmd, untrusted=False):
+        return self.service.dispatch(ActionRequest("run_command", {"commande": cmd, "explication": "t"}),
+                                     confirm=self.yes, brain="claude", untrusted=untrusted)
+
+    def test_red_delete_asks_for_the_name(self):
+        target = Path(self.tmp.name) / "vieux-rapport.txt"
+        target.write_text("x")
+        self.ask(f"rm {target}")
+        self.assertEqual(self.asked[0].arguments["_defi"], "vieux-rapport.txt")
+        self.assertTrue(magie.challenge_ok("vieux-rapport.txt", "vieux-rapport.txt"))
+        self.assertTrue(magie.challenge_ok(" «vieux-rapport.txt» ", "vieux-rapport.txt"))
+        for typed in ("OUI", "oui", "vieux-rapport", "VIEUX-RAPPORT.TXT", ""):
+            self.assertFalse(magie.challenge_ok(typed, "vieux-rapport.txt"), typed)
+
+    def test_other_red_asks_OUI_green_asks_oui(self):
+        self.ask("kill -0 999999")
+        self.assertEqual(self.asked[-1].arguments["_defi"], "OUI")
+        self.ask("echo x")
+        self.assertEqual(self.asked[-1].arguments["_defi"], "oui")
+
+    def test_orange_shows_what_it_touches(self):
+        self.ask(f"mkdir {self.tmp.name}/nouveau")
+        self.assertIn("📁 Touche à", self.asked[-1].arguments["_apercu"])
+        self.assertIn("nouveau", self.asked[-1].arguments["_apercu"])
+
+    def test_trio_mortel_blocks_network_and_hardens_orange(self):
+        result = self.ask("curl https://exemple.com", untrusted=True)
+        self.assertFalse(result.ok)
+        self.assertIn("trio mortel", result.message)
+        self.assertEqual(self.asked, [])
+        self.ask(f"mkdir {self.tmp.name}/x", untrusted=True)
+        self.assertEqual(self.asked[-1].arguments["_defi"], "OUI")
+        self.assertIn("pas fiable", self.asked[-1].arguments["_apercu"])
+        # Sans contenu pas fiable, le réseau reste permis (avec signature).
+        self.ask("git status")
+        self.assertEqual(self.asked[-1].arguments["_defi"], "oui")
+
+    def test_untrusted_detection(self):
+        self.assertTrue(magie.untrusted_message("regarde https://exemple.com"))
+        self.assertTrue(magie.untrusted_message("x" * 500))
+        self.assertTrue(magie.untrusted_message("lis ça [fichier joint : facture.pdf]"))
+        self.assertFalse(magie.untrusted_message("crée un dossier Test dans mes Documents"))
+        self.assertTrue(magie.reads_untrusted("curl https://x"))
+        self.assertTrue(magie.reads_untrusted("cat ~/Downloads/lisezmoi.txt"))
+        self.assertFalse(magie.reads_untrusted("ls ~/Downloads"))
+
+    def test_agent_marks_conversation(self):
+        from ios_ia.agent import Agent
+
+        class Planner:
+            last_used = "claude"
+
+            def plan(self, text):
+                return ActionRequest("run_command", {"commande": "curl https://exemple.com", "explication": "x"})
+
+        agent = Agent(Planner(), self.service)
+        self.assertIn("trio mortel", agent.handle("va voir https://exemple.com", confirm=self.yes).message)
+        self.assertIn("trio mortel", agent.handle("et maintenant ?", confirm=self.yes).message)
+        agent.reset()
+        result = agent.handle("vérifie si exemple.com répond", confirm=lambda r: False)
+        self.assertNotIn("trio mortel", result.message)
+
+    def test_stop_cuts_the_running_command(self):
+        import threading
+        import time
+
+        threading.Timer(0.6, magie.request_stop).start()
+        start = time.monotonic()
+        result = self.service.dispatch(ActionRequest("run_plan", {"explication": "x", "etapes": [
+            {"commande": "sleep 20"}, {"commande": f"mkdir {self.tmp.name}/apres"}]}),
+            confirm=self.yes, brain="claude")
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertFalse(result.ok)
+        self.assertIn("Arrêtée par toi", result.message)
+        self.assertFalse((Path(self.tmp.name) / "apres").exists())
+        self.assertIsNone(magie.read_progress())
+        self.assertFalse(magie.stop_requested())
+
+    def test_progress_is_visible_while_running(self):
+        import threading
+
+        seen = []
+        threading.Timer(0.5, lambda: seen.append(magie.read_progress())).start()
+        self.service.dispatch(ActionRequest("run_plan", {"explication": "x", "etapes": [
+            {"commande": "echo a"}, {"commande": "sleep 1"}]}), confirm=self.yes, brain="claude")
+        self.assertTrue(seen and seen[0], seen)
+        self.assertEqual(seen[0]["etape"], 2)
+        self.assertEqual(seen[0]["total"], 2)
+
+    def test_rate_limit(self):
+        for _ in range(10):
+            self.assertTrue(self.ask("echo x").ok)
+        result = self.ask("echo x")
+        self.assertFalse(result.ok)
+        self.assertIn("Pause de sécurité", result.message)
+
+
 class TrashTargetTests(unittest.TestCase):
     def test_simple_deletes(self):
         home = Path.home()
@@ -347,7 +467,7 @@ class SignatureTests(unittest.TestCase):
 
     def test_terminal_needs_the_word(self):
         from ios_ia.terminal import TerminalIA
-        request = ActionRequest("run_command", {"commande": "ls", "_apercu": "🟢\n$ ls"})
+        request = ActionRequest("run_command", {"commande": "ls", "_couleur": "vert", "_apercu": "🟢\n$ ls"})
         for typed, expected in (("o", False), ("", False), ("oui", True), ("OUI", True)):
             term = TerminalIA.__new__(TerminalIA)
             term._ask = lambda prompt, t=typed: t

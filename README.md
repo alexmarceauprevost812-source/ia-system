@@ -48,6 +48,11 @@ L'humain garde toujours le dernier mot :
 - 🔴 dangereuse (effacer un fichier précis, fermer un programme, redémarrer…) → tape « OUI » en majuscules ;
 - ⛔ interdite, même signée : sudo, disques, code caché ou téléchargé (`curl | sh`), secrets,
   effacer en masse (`~`, `/`, `*`, dossier courant) ;
+- pour effacer, tu **retapes le nom** de ce qui sera effacé (copier-coller à la souris permis), et ça va à la corbeille ;
+- **règle du trio mortel** : si la conversation contient du contenu pas fiable (texte collé, lien, fichier
+  téléchargé), plus aucune commande réseau, et une modification demande « OUI » ;
+- plans de 2 à 6 commandes signés une fois ; la pastille montre l'étape en cours et **■ ARRÊTER** coupe la commande ;
+- au plus 10 commandes par minute ;
 - l'IA locale (Ollama) ne peut jamais proposer de commande : le service la refuse ;
 - durée limitée (2 min), sortie limitée, chaque commande est inscrite au journal.
 

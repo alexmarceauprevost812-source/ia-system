@@ -113,7 +113,8 @@ class JsonlServiceSession:
         # Aucun drapeau « confirmed » entrant n'est accepté : seule la réponse à
         # la demande de confirmation émise par ce service peut autoriser l'action.
         return self.service.dispatch(
-            ActionRequest(action, arguments), confirm=confirm, brain=brain
+            ActionRequest(action, arguments), confirm=confirm, brain=brain,
+            untrusted=payload.get("untrusted") is True,
         )
 
     def run(self) -> int:

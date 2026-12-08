@@ -166,6 +166,27 @@ class RoundButton:
         return self
 
 
+def _edit_menu(widget, readonly: bool = False) -> None:
+    """Clic droit : Couper / Copier / Coller / Tout sélectionner (copier-coller à la souris)."""
+    menu = tk.Menu(widget, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
+                   activebackground=COLORS["accent"], activeforeground="#160B02")
+    if not readonly:
+        menu.add_command(label="Couper", command=lambda: widget.event_generate("<<Cut>>"))
+    menu.add_command(label="Copier", command=lambda: (widget.selection_range(0, "end") if not widget.selection_present()
+                                                      else None, widget.event_generate("<<Copy>>")))
+    if not readonly:
+        menu.add_command(label="Coller", command=lambda: widget.event_generate("<<Paste>>"))
+    menu.add_separator()
+    menu.add_command(label="Tout sélectionner", command=lambda: (widget.focus_set(), widget.selection_range(0, "end")))
+
+    def show(event) -> None:
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+    widget.bind("<Button-3>", show)
+
+
 def _magic_enabled() -> bool:
     try:
         from .permissions import Permission, PermissionPolicy
@@ -220,20 +241,36 @@ class ActionConfirmDialog:
             box.configure(state="disabled")
             box.pack(anchor="w", pady=(0, 6))
             from .magie import signature_word
-            self.color = request.arguments.get("_couleur", "rouge")
-            word = signature_word(self.color)
-            sign_text = (f"Commande DANGEREUSE. Pour signer, tape « {word} » EN MAJUSCULES :" if word == "OUI"
-                         else f"C'est toi qui as le dernier mot. Pour signer, tape « {word} » ici :")
-            tk.Label(self.window, text=sign_text,
+            self.defi = request.arguments.get("_defi") or signature_word(request.arguments.get("_couleur", "rouge"))
+            if self.defi == "oui":
+                sign_text = "C'est toi qui as le dernier mot. Pour signer, tape « oui » ici :"
+            elif self.defi == "OUI":
+                sign_text = "Commande DANGEREUSE. Pour signer, tape « OUI » EN MAJUSCULES :"
+            else:
+                sign_text = ("Commande DANGEREUSE. Pour signer, retape le NOM de ce qui sera effacé "
+                             "(tu peux le copier-coller avec la souris) :")
+            tk.Label(self.window, text=sign_text, wraplength=470, justify="left",
                      bg=COLORS["surface"], fg=COLORS["text"], font=(FONT, 10)).pack(anchor="w", pady=(6, 4))
+            if self.defi not in {"oui", "OUI"}:
+                # Le nom à retaper, dans une case qu'on peut sélectionner et copier (clic droit › Copier).
+                shown_name = tk.Entry(self.window, width=max(12, min(46, len(self.defi) + 2)), justify="center",
+                                      bg=COLORS["surface"], fg=color, relief="flat", font=(FONT, 12, "bold"),
+                                      readonlybackground=COLORS["surface"], highlightthickness=0)
+                shown_name.insert(0, self.defi)
+                shown_name.configure(state="readonly")
+                shown_name.pack(anchor="w", pady=(0, 4))
+                _edit_menu(shown_name, readonly=True)
             self.signature = tk.StringVar()
-            entry = tk.Entry(self.window, textvariable=self.signature, width=10, justify="center",
+            entry = tk.Entry(self.window, textvariable=self.signature,
+                             width=10 if self.defi in {"oui", "OUI"} else max(12, min(46, len(self.defi) + 2)),
+                             justify="center",
                              bg="#0B0B0F", fg="#FFFFFF", relief="flat", insertbackground="#FFFFFF",
                              insertwidth=3, highlightthickness=2, highlightbackground=color,
                              highlightcolor=color, font=(FONT, 14, "bold"))
             entry.pack(anchor="w", ipady=5)
             entry.bind("<Return>", lambda event: self._allow())
-            entry.focus_set()
+            _edit_menu(entry)
+            self.sign_entry = entry
         tk.Label(self.window, text="Rien ne se fait sans ton accord. Refuser est le choix par défaut.",
                  bg=COLORS["surface"], fg=COLORS["muted"], font=(FONT, 9)).pack(anchor="w", pady=(0, 22))
 
@@ -250,10 +287,10 @@ class ActionConfirmDialog:
                           relief="flat", padx=24, pady=9, font=(FONT, 10, "bold"))
         allow.pack(side="right")
         if magic:
-            from .magie import signature_ok
+            from .magie import challenge_ok
 
             def follow(*_args) -> None:
-                ok = signature_ok(self.signature.get(), self.color)
+                ok = challenge_ok(self.signature.get(), self.defi)
                 allow.configure(state="normal" if ok else "disabled",
                                 bg=COLORS["accent"] if ok else COLORS["surface_alt"])
             self.signature.trace_add("write", follow)
@@ -272,14 +309,17 @@ class ActionConfirmDialog:
         self.window.lift()
         self.window.focus_force()
         self.window.grab_set()
-        refuse.focus_set()
+        if getattr(self, "sign_entry", None) is not None:
+            self.sign_entry.focus_set()
+        else:
+            refuse.focus_set()
         parent.wait_window(self.window)
 
     def _allow(self) -> None:
         signature = getattr(self, "signature", None)
         if signature is not None:
-            from .magie import signature_ok
-            if not signature_ok(signature.get(), getattr(self, "color", "rouge")):
+            from .magie import challenge_ok
+            if not challenge_ok(signature.get(), getattr(self, "defi", "OUI")):
                 self.window.bell()
                 return
         self.result = True
@@ -1218,6 +1258,18 @@ class IosIAGui:
         seconds = int(_time.monotonic() - self.work_started)
         brain = {"claude": "Claude", "ollama": "IA locale", "regles": "règles"}.get(
             brain_from_agent(self.agent), "IA")
+        from .magie import read_progress
+
+        step = read_progress()
+        if step:
+            text = (f"{self.SPINNER[frame % len(self.SPINNER)]}  Étape {step.get('etape')}/{step.get('total')} · "
+                    f"$ {str(step.get('commande', ''))[:70]} · {seconds} s   ·   « Arrêter » coupe la commande")
+            try:
+                self.status_label.configure(text=text)
+            except (tk.TclError, AttributeError):
+                pass
+            self.root.after(120, self._animate_work, token, frame + 1)
+            return
         text = f"{self.SPINNER[frame % len(self.SPINNER)]}  ios-ia réfléchit · {brain} · {seconds} s"
         if seconds >= 8:
             text += "   ·   « Arrêter » pour annuler (rien ne sera fait)"
@@ -1228,14 +1280,22 @@ class IosIAGui:
         self.root.after(120, self._animate_work, token, frame + 1)
 
     def cancel_work(self) -> None:
-        """Sécurité : arrêter une réponse trop longue. L'action annulée n'est JAMAIS faite."""
+        """Sécurité : arrêter une réponse trop longue, ou COUPER une commande en marche."""
         if not self.pending:
             return
+        from . import magie
+
+        running = magie.request_stop()   # le service coupe la commande en cours et saute la suite
         self.work_token += 1
         self.pending = False
         self.send_button.configure(text="Envoyer")
         self._show_mode()
-        self.append_message("system", "Arrêté : rien n'a été fait.")
+        if running:
+            self.append_message("system", "■ Arrêté : la commande en cours a été coupée et les étapes suivantes "
+                                          "ne seront pas faites. Ce qui était déjà fini reste fait (voir le journal).")
+        else:
+            magie.clear_progress()
+            self.append_message("system", "Arrêté : rien n'a été fait.")
 
     def _still_wanted(self, token: int):
         return lambda: token == self.work_token and self.pending
@@ -2240,8 +2300,12 @@ class IaIsland:
         if self.title_text and not self.app.pending:
             c.create_text(118, 20, text=self.title_text, anchor="w", fill=COLORS["muted"], font=(FONT, 10))
         if self.app.pending:
-            stop = c.create_text(w - 16, 20, text="■ Arrêter", anchor="e", fill=COLORS["accent"],
-                                 font=(FONT, 9, "bold"))
+            # Un VRAI bouton, bien visible : il coupe aussi une commande en marche.
+            bx2, by1, bx2_w, by2 = w - 12, 6, 112, 34
+            hot = ("#FF3B30", "#E0352B")[self.pulse % 2] if self._step() else "#C2410C"
+            round_rect(c, bx2 - bx2_w, by1, bx2, by2, 12, fill=hot, outline="#FFD2A0", width=1)
+            stop = c.create_text(bx2 - bx2_w // 2, (by1 + by2) // 2, text="■  ARRÊTER", fill="#FFFFFF",
+                                 font=(FONT, 10, "bold"))
             self._hotspot(stop, self.app.cancel_work)
         else:
             c.create_text(w - 16, 20, text="Échap ✕", anchor="e", fill=COLORS["muted"], font=(FONT, 8))
@@ -2255,7 +2319,32 @@ class IaIsland:
             else:
                 c.coords("entry", 30, 63)
                 c.itemconfigure("entry", width=w - 60)
-        if self.answer_text and h > 110:
+        step = self._step() if self.app.pending else None
+        if step and h > 110:
+            total = max(1, int(step.get("total", 1)))
+            number = min(total, max(1, int(step.get("etape", 1))))
+            mark = {"vert": "🟢", "orange": "🟠", "rouge": "🔴"}.get(step.get("couleur"), "•")
+            c.create_text(22, 100, text=f"Étape {number} sur {total}  {mark}", anchor="nw",
+                          fill=COLORS["accent_light"], font=(FONT, 12, "bold"))
+            c.create_text(22, 124, text="$ " + str(step.get("commande", ""))[:110], anchor="nw", width=w - 44,
+                          fill=COLORS["text"], font=("DejaVu Sans Mono", 9))
+            # Une barre par étape : finies = pleines, en cours = vague lumineuse, à venir = vides.
+            gap, x0, y0 = 6, 22, 160
+            seg = (w - 44 - gap * (total - 1)) / total
+            for k in range(total):
+                left = x0 + k * (seg + gap)
+                right = left + seg
+                if k + 1 < number:
+                    c.create_rectangle(left, y0, right, y0 + 8, fill=COLORS["accent"], outline="")
+                elif k + 1 == number:
+                    c.create_rectangle(left, y0, right, y0 + 8, fill="#2A1606", outline="#7A3A08")
+                    span = max(18, seg / 3)
+                    pos = left + (self.sweep * 6) % (seg + span) - span
+                    c.create_rectangle(max(left, pos), y0, min(right, pos + span), y0 + 8,
+                                       fill="#FFB25B", outline="")
+                else:
+                    c.create_rectangle(left, y0, right, y0 + 8, fill="", outline=COLORS["border"])
+        elif self.answer_text and h > 110:
             fill, border, color = bubble_colors(self.answer_kind)
             c.create_text(22, 100, text=self.answer_text, anchor="nw", width=w - 44,
                           fill=COLORS["text"] if self.answer_kind != "error" else color, font=(FONT, 11))
@@ -2267,6 +2356,18 @@ class IaIsland:
                                  fill=COLORS["accent"], font=(FONT, 8, "underline"))
             self._hotspot(full, self._open_full)
 
+    def _step(self):
+        """L'étape du mode magique en cours (lue au plus 4 fois par seconde)."""
+        import time as _time
+
+        now = _time.monotonic()
+        if now - getattr(self, "_step_read", 0) > 0.25:
+            from .magie import read_progress
+
+            self._step_cache = read_progress()
+            self._step_read = now
+        return getattr(self, "_step_cache", None)
+
     def _breathe(self) -> None:
         """La pastille « respire » doucement : on voit qu'ios-ia est là.
         Pendant qu'ios-ia travaille, le trait de lumière tourne vite (60 ms)."""
@@ -2274,6 +2375,8 @@ class IaIsland:
             self.pulse += 1
             if self.app.pending:
                 self.sweep += 1
+                if self._step() and self.expanded and self.size[1] < 180 and not self._job:
+                    self._animate_to(self.WIDE, 184)      # assez de place pour l'étape en cours
                 if not self._job:
                     self.draw()
                 self.window.after(60, self._breathe)

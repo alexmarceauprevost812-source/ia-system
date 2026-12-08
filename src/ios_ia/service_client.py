@@ -170,6 +170,7 @@ class ServiceClient:
         request: ActionRequest,
         confirm=None,
         brain: str | None = None,
+        untrusted: bool = False,
     ) -> ActionResult:
         return self._rpc(
             "dispatch",
@@ -178,6 +179,7 @@ class ServiceClient:
             arguments=request.arguments,
             brain=brain or "inconnu",
             can_confirm=callable(confirm),
+            untrusted=bool(untrusted),
         )
 
     def _data(self, operation: str, **payload: Any) -> dict[str, Any]:
