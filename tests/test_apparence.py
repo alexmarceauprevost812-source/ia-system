@@ -221,3 +221,45 @@ class BuiltinWallpaperTests(unittest.TestCase):
             planner.plan("change le fond pour lexos"),
             ActionRequest("set_wallpaper", {"name": "lexos"}),
         )
+
+
+class PersonalWallpaperTests(unittest.TestCase):
+    def test_add_then_apply_personal_image(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = os.environ.get("IOS_IA_CONFIG_DIR")
+            os.environ["IOS_IA_CONFIG_DIR"] = folder
+            try:
+                from ios_ia.apparence import add_personal_wallpaper, list_personal_wallpapers
+
+                source = Path(folder) / "Mon chalet été.PNG"
+                source.write_bytes(b"\x89PNG")
+                added = add_personal_wallpaper(source)
+                self.assertTrue(source.exists())  # copiée, jamais déplacée
+                self.assertEqual(list_personal_wallpapers(), [added])
+                again = add_personal_wallpaper(source)
+                self.assertNotEqual(added, again)  # aucun écrasement
+
+                applier = FakeApplier()
+                service = SystemService(broker=ActionBroker(execute=True, wallpaper_applier=applier))
+                result = service.dispatch(ActionRequest("set_wallpaper", {"perso": added.name}), confirm=lambda r: True)
+                self.assertTrue(result.ok, result.message)
+                self.assertEqual(applier.calls, [added.resolve()])
+                self.assertEqual(service.recent_actions(1)[0]["arguments"], {"perso": added.name})
+
+                for bad in ("../apparence.json", "/etc/passwd", "sous/dossier.png"):
+                    refused = service.dispatch(ActionRequest("set_wallpaper", {"perso": bad}), confirm=lambda r: True)
+                    self.assertFalse(refused.ok, bad)
+            finally:
+                if old is None:
+                    os.environ.pop("IOS_IA_CONFIG_DIR")
+                else:
+                    os.environ["IOS_IA_CONFIG_DIR"] = old
+
+    def test_only_images_can_be_added(self):
+        from ios_ia.apparence import add_personal_wallpaper
+
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "virus.exe"
+            script.write_bytes(b"MZ")
+            with self.assertRaises(ValueError):
+                add_personal_wallpaper(script, Path(folder) / "fonds")

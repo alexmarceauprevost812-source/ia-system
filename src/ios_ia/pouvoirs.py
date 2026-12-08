@@ -548,3 +548,68 @@ def run_lexos_command(argv: list[str]) -> str | None:
         return "Cette commande n'existe que dans LexOS Pro (introuvable sur ce système)."
     ok, detail = _run([executable, *argv[1:]])
     return None if ok else "LexOS a refusé la commande" + (f" : {detail}" if detail else ".")
+
+
+# --- 5. Infos système en direct (barre du bureau ios-ia) ----------------------
+
+
+def _gpu_temperature() -> float | None:
+    nvidia_smi = shutil.which("nvidia-smi")
+    if not nvidia_smi and Path("/usr/lib/wsl/lib/nvidia-smi").exists():
+        nvidia_smi = "/usr/lib/wsl/lib/nvidia-smi"
+    if not nvidia_smi:
+        return None
+    try:
+        out = subprocess.run([nvidia_smi, "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=4, check=True).stdout
+        return float(out.splitlines()[0].strip())
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def _cpu_temperature() -> float | None:
+    """Température du processeur, si le système la donne (Linux natif ; pas WSL ni Windows)."""
+
+    import psutil
+
+    reader = getattr(psutil, "sensors_temperatures", None)
+    if reader is None:
+        return None
+    try:
+        sensors = reader() or {}
+    except (OSError, RuntimeError):
+        return None
+    for key in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz"):
+        for entry in sensors.get(key, []):
+            if entry.current:
+                return float(entry.current)
+    return None
+
+
+def quick_stats() -> dict[str, Any]:
+    """Mesure légère, pour un rafraîchissement toutes les quelques secondes."""
+
+    import psutil
+
+    memory = psutil.virtual_memory()
+    disk = psutil.disk_usage(Path.home().anchor or "/")
+    return {
+        "cpu": psutil.cpu_percent(interval=None),
+        "memory": memory.percent,
+        "disk_free_gb": disk.free / 1024**3,
+        "cpu_temp": _cpu_temperature(),
+        "gpu_temp": _gpu_temperature(),
+    }
+
+
+def format_quick_stats(stats: dict[str, Any]) -> str:
+    parts = [
+        f"Processeur {stats['cpu']:.0f} %",
+        f"Mémoire {stats['memory']:.0f} %",
+        f"Disque {_go(stats['disk_free_gb'])} libres",
+    ]
+    if stats.get("cpu_temp") is not None:
+        parts.append(f"CPU {stats['cpu_temp']:.0f} °C")
+    if stats.get("gpu_temp") is not None:
+        parts.append(f"Carte graphique {stats['gpu_temp']:.0f} °C")
+    return "   ·   ".join(parts)

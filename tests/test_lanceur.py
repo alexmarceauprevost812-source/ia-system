@@ -1,0 +1,55 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from ios_ia import lanceur
+
+
+def write_desktop(folder: Path, ident: str, **fields):
+    lines = ["[Desktop Entry]", "Type=Application"] + [f"{k}={v}" for k, v in fields.items()]
+    (folder / f"{ident}.desktop").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+@unittest.skipIf(os.name == "nt", "le dock lit les fichiers .desktop de Linux")
+class LanceurTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        apps = base / "share" / "applications"
+        apps.mkdir(parents=True)
+        write_desktop(apps, "xfce4-terminal", Name="Terminal", Exec="xfce4-terminal %U", Icon="xfce4-terminal")
+        write_desktop(apps, "thunar", **{"Name": "File Manager", "Name[fr]": "Fichiers", "Exec": "thunar %F"})
+        write_desktop(apps, "cache", Name="Caché", Exec="cache", NoDisplay="true")
+        write_desktop(apps, "firefox-esr", Name="Firefox", Exec="firefox-esr %u")
+        self.env = mock.patch.dict(os.environ, {"XDG_DATA_DIRS": str(base / "share"),
+                                                "XDG_DATA_HOME": str(base / "home")})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_lists_visible_apps_with_french_names(self):
+        names = [app.name for app in lanceur.list_apps()]
+        self.assertEqual(names, ["Fichiers", "Firefox", "Terminal"])
+
+    def test_default_pins_pick_existing_apps(self):
+        self.assertEqual(lanceur.default_pins(), ["xfce4-terminal", "thunar", "firefox-esr"])
+
+    def test_exec_codes_are_removed(self):
+        self.assertEqual(lanceur._exec_argv("firefox-esr %u"), ["firefox-esr"])
+        self.assertEqual(lanceur._exec_argv('sh -c "echo salut" %F'), ["sh", "-c", "echo salut"])
+
+    def test_launch_prefers_gtk_launch(self):
+        app = lanceur.find_app("thunar")
+        calls = []
+        with mock.patch.object(lanceur.shutil, "which", lambda name: "/usr/bin/gtk-launch"), \
+             mock.patch.object(lanceur.subprocess, "Popen", lambda argv, **k: calls.append(argv)):
+            self.assertIsNone(lanceur.launch(app))
+        self.assertEqual(calls, [["/usr/bin/gtk-launch", "thunar"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

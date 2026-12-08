@@ -90,6 +90,55 @@ def default_config_dir() -> Path:
     return base / "ios-ia"
 
 
+def personal_wallpapers_dir() -> Path:
+    """Dossier « Mes fonds » : les images que la personne ajoute elle-même."""
+
+    return default_config_dir() / "fonds-perso"
+
+
+def list_personal_wallpapers(folder: Path | None = None) -> list[Path]:
+    folder = folder or personal_wallpapers_dir()
+    try:
+        return sorted(
+            path for path in folder.iterdir()
+            if path.is_file() and path.suffix.lower() in WALLPAPER_EXTENSIONS
+        )
+    except OSError:
+        return []
+
+
+def add_personal_wallpaper(source: Path, folder: Path | None = None) -> Path:
+    """Copie une image choisie par la personne dans « Mes fonds » (jamais déplacée)."""
+
+    source = Path(source)
+    if source.suffix.lower() not in WALLPAPER_EXTENSIONS or not source.is_file():
+        raise ValueError("Choisis une image : " + ", ".join(sorted(WALLPAPER_EXTENSIONS)))
+    folder = folder or personal_wallpapers_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = "".join(c if c.isalnum() or c in "-_ " else "-" for c in source.stem).strip() or "image"
+    target = folder / f"{stem}{source.suffix.lower()}"
+    number = 2
+    while target.exists():
+        target = folder / f"{stem} ({number}){source.suffix.lower()}"
+        number += 1
+    shutil.copyfile(source, target)
+    return target
+
+
+def personal_wallpaper(name: str, folder: Path | None = None) -> Path | None:
+    """Retourne une image de « Mes fonds » par son nom de fichier, sans sortir du dossier."""
+
+    folder = (folder or personal_wallpapers_dir()).resolve()
+    candidate = (folder / name).resolve()
+    try:
+        candidate.relative_to(folder)
+    except ValueError:
+        return None
+    if candidate.parent != folder or candidate.suffix.lower() not in WALLPAPER_EXTENSIONS:
+        return None
+    return candidate if candidate.is_file() else None
+
+
 class AppearanceStore:
     """Préférences d'apparence enregistrées dans un petit fichier JSON."""
 

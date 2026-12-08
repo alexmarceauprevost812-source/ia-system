@@ -16,6 +16,7 @@ from .apparence import (
     MemoryAppearanceStore,
     apply_wallpaper,
     builtin_wallpaper,
+    personal_wallpaper,
     normalize_theme,
 )
 from .models import ActionRequest, ActionResult
@@ -399,7 +400,17 @@ class ActionBroker:
     ) -> ActionResult:
         raw_name = arguments.get("name")
         raw_path = arguments.get("path")
-        if raw_name is not None:
+        raw_perso = arguments.get("perso")
+        if raw_perso is not None:
+            if not isinstance(raw_perso, str):
+                return ActionResult(False, "Le nom de l'image est invalide.")
+            candidate = personal_wallpaper(raw_perso)
+            if candidate is None:
+                return ActionResult.refusal(
+                    f"Image refusée : {raw_perso[:60]!r} n'est pas dans « Mes fonds »."
+                )
+            raw_path = candidate.name
+        elif raw_name is not None:
             if not isinstance(raw_name, str):
                 return ActionResult(False, "Le nom du fond d'écran est invalide.")
             candidate = builtin_wallpaper(raw_name)

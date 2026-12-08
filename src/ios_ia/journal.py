@@ -44,6 +44,8 @@ def safe_arguments(action: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if action == "open_folder" and isinstance(arguments.get("name"), str):
         return {"name": arguments["name"][:40]}
     # find_files : la recherche ressemble à une conversation, elle n'est pas gardée.
+    if action == "set_wallpaper" and isinstance(arguments.get("perso"), str):
+        return {"perso": arguments["perso"][:80]}
     if action == "set_wallpaper" and isinstance(arguments.get("name"), str):
         return {"name": arguments["name"][:40]}
     if action in {"list_files", "set_wallpaper"}:

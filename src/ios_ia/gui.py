@@ -1,28 +1,168 @@
-"""Bureau graphique ios-ia : conversation, confirmations et journal."""
+"""Bureau graphique ios-ia, au style de LexOS Pro.
+
+- En-tête « bureau » : ton fond LexOS (ou une de tes images), horloge, salutation.
+- Boutons rapides des pouvoirs : un clic, sans passer par l'IA.
+- Conversation en bulles : Claude en orange, Ollama en bleu ciel, écriture fluide.
+- Thème et fond appliqués en direct, sans redémarrer.
+- Mode « barre » : une barre en haut du bureau pour parler à ios-ia.
+
+Toute action passe par le service système : mêmes permissions, mêmes
+confirmations et même journal, qu'elle vienne de l'IA ou d'un bouton.
+"""
 
 from __future__ import annotations
 
+import getpass
+import json
+import os
 import queue
 import sys
 import threading
+from datetime import datetime
+from pathlib import Path
 
+from . import lanceur, pouvoirs
 from .agent import Agent
+from .apparence import (
+    BUILTIN_WALLPAPERS,
+    THEMES,
+    add_personal_wallpaper,
+    builtin_wallpaper,
+    default_config_dir,
+    list_personal_wallpapers,
+    personal_wallpaper,
+)
 from .gui_theme import (
-    apply_user_theme,
     COLORS,
-    TEMP_BACKGROUNDS,
+    QUICK_ACTIONS,
+    TEMP_BACKGROUNDS,  # noqa: F401 - conservé pour la compatibilité
+    apply_user_theme,
     brain_from_agent,
     brain_style,
+    bubble_colors,
+    clock_text,
+    greeting,
     journal_rows,
+    typing_steps,
 )
 from .models import ActionRequest, ActionResult
 
 try:
     import tkinter as tk
-    from tkinter import ttk
+    from tkinter import filedialog, ttk
 except ImportError:  # Permet l'import des utilitaires sur un Python minimal.
     tk = None
     ttk = None
+    filedialog = None
+
+try:  # Pillow : afficher les fonds JPG en bannière. Facultatif.
+    from PIL import Image, ImageDraw, ImageTk
+except ImportError:
+    Image = ImageDraw = ImageTk = None
+
+FONT = "Segoe UI" if os.name == "nt" else "DejaVu Sans"
+HERO_HEIGHT = 210
+
+
+def _interface_file() -> Path:
+    return default_config_dir() / "interface.json"
+
+
+def load_interface_prefs() -> dict:
+    try:
+        data = json.loads(_interface_file().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_interface_prefs(prefs: dict) -> None:
+    try:
+        path = _interface_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(prefs, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass  # Une préférence d'affichage ne doit jamais bloquer l'interface.
+
+
+def banner_source(prefs: dict) -> Path | None:
+    """Image de la bannière : un fond LexOS intégré ou une image de « Mes fonds »."""
+
+    if prefs.get("banniere_perso"):
+        found = personal_wallpaper(str(prefs["banniere_perso"]))
+        if found:
+            return found
+    return builtin_wallpaper(str(prefs.get("banniere", "lexos-pro"))) or builtin_wallpaper("lexos-pro")
+
+
+def user_first_name(prefs: dict | None = None) -> str:
+    """Prénom affiché : « nom » dans interface.json, sinon le nom d'utilisateur (Ti-lex, Alexm…)."""
+
+    if prefs and isinstance(prefs.get("nom"), str) and prefs["nom"].strip():
+        return prefs["nom"].strip()[:30]
+    try:
+        name = getpass.getuser()
+    except Exception:  # noqa: BLE001 - un nom d'utilisateur introuvable n'est pas grave
+        return ""
+    return "" if name.lower() in {"root", "administrateur", "administrator"} else name[:1].upper() + name[1:]
+
+
+def round_rect(canvas, x1, y1, x2, y2, radius, **options):
+    """Rectangle aux coins arrondis (Tkinter n'en a pas)."""
+
+    r = max(2, min(radius, (x2 - x1) / 2, (y2 - y1) / 2))
+    points = (x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+              x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1)
+    return canvas.create_polygon(points, smooth=True, **options)
+
+
+class RoundButton:
+    """Bouton aux coins arrondis, dessiné sur un Canvas, avec survol."""
+
+    def __init__(self, parent, text, command=None, fill=None, outline=None, fg=None,
+                 hover_fill=None, hover_fg=None, font=None, padx=16, pady=9, radius=16):
+        from tkinter import font as tkfont
+
+        self.command = command
+        self.fill = fill or "#120C07"
+        self.outline = outline or COLORS["accent"]
+        self.fg = fg or COLORS["accent_light"]
+        self.hover_fill = hover_fill or COLORS["accent"]
+        self.hover_fg = hover_fg or "#160B02"
+        bg = parent.cget("bg")
+        self.font = font or (FONT, 10, "bold")
+        measure = tkfont.Font(font=self.font)
+        width = measure.measure(text) + 2 * padx
+        height = measure.metrics("linespace") + 2 * pady
+        self.canvas = tk.Canvas(parent, width=width, height=height, bg=bg, highlightthickness=0,
+                                cursor="hand2" if command else "arrow")
+        self.shape = round_rect(self.canvas, 1, 1, width - 1, height - 1, radius,
+                                fill=self.fill, outline=self.outline, width=1.5)
+        self.label = self.canvas.create_text(width / 2, height / 2, text=text, fill=self.fg,
+                                             font=self.font)
+        if command:
+            self.canvas.bind("<Enter>", lambda e: self._paint(True))
+            self.canvas.bind("<Leave>", lambda e: self._paint(False))
+            self.canvas.bind("<Button-1>", lambda e: self.command())
+
+    def _paint(self, hover: bool) -> None:
+        self.canvas.itemconfigure(self.shape, fill=self.hover_fill if hover else self.fill)
+        self.canvas.itemconfigure(self.label, fill=self.hover_fg if hover else self.fg)
+
+    def configure(self, text=None, fg=None) -> None:
+        if text is not None:
+            self.canvas.itemconfigure(self.label, text=text)
+        if fg is not None:
+            self.fg = fg
+            self.canvas.itemconfigure(self.label, fill=fg)
+
+    def pack(self, **options):
+        self.canvas.pack(**options)
+        return self
+
+    def grid(self, **options):
+        self.canvas.grid(**options)
+        return self
 
 
 class ActionConfirmDialog:
@@ -35,70 +175,38 @@ class ActionConfirmDialog:
         action_text = TerminalIA.describe(request)
         self.window = tk.Toplevel(parent)
         self.window.title("Autorisation requise — ios-ia")
-        self.window.configure(bg=COLORS["surface"], padx=26, pady=24)
+        self.window.configure(bg=COLORS["surface"], padx=28, pady=24,
+                              highlightthickness=2, highlightbackground=COLORS["accent"])
         self.window.resizable(False, False)
         self.window.transient(parent)
         self.window.protocol("WM_DELETE_WINDOW", self._refuse)
         self.window.bind("<Escape>", lambda event: self._refuse())
 
-        tk.Label(
-            self.window,
-            text="L’IA demande une autorisation",
-            bg=COLORS["surface"],
-            fg=COLORS["accent"],
-            font=("Segoe UI", 15, "bold"),
-        ).pack(anchor="w")
-        tk.Label(
-            self.window,
-            text=f"L’IA veut {action_text}. Autoriser ?",
-            bg=COLORS["surface"],
-            fg=COLORS["text"],
-            font=("Segoe UI", 11),
-            wraplength=430,
-            justify="left",
-        ).pack(anchor="w", pady=(20, 8))
-        tk.Label(
-            self.window,
-            text="Aucune action réelle ne sera effectuée sans ton accord.",
-            bg=COLORS["surface"],
-            fg=COLORS["muted"],
-            font=("Segoe UI", 9),
-        ).pack(anchor="w", pady=(0, 24))
+        tk.Label(self.window, text="L’IA demande ton autorisation", bg=COLORS["surface"],
+                 fg=COLORS["accent"], font=(FONT, 15, "bold")).pack(anchor="w")
+        tk.Label(self.window, text=f"L’IA veut {action_text}.", bg=COLORS["surface"],
+                 fg=COLORS["text"], font=(FONT, 11), wraplength=460,
+                 justify="left").pack(anchor="w", pady=(18, 6))
+        tk.Label(self.window, text="Rien ne se fait sans ton accord. Refuser est le choix par défaut.",
+                 bg=COLORS["surface"], fg=COLORS["muted"], font=(FONT, 9)).pack(anchor="w", pady=(0, 22))
 
         buttons = tk.Frame(self.window, bg=COLORS["surface"])
         buttons.pack(fill="x")
-        tk.Button(
-            buttons,
-            text="Refuser",
-            command=self._refuse,
-            bg=COLORS["surface_alt"],
-            fg=COLORS["text"],
-            activebackground=COLORS["border"],
-            activeforeground=COLORS["text"],
-            relief="flat",
-            padx=22,
-            pady=9,
-        ).pack(side="left")
-        tk.Button(
-            buttons,
-            text="Autoriser",
-            command=self._allow,
-            bg=COLORS["accent"],
-            fg="#160B02",
-            activebackground=COLORS["accent_light"],
-            activeforeground="#160B02",
-            relief="flat",
-            padx=22,
-            pady=9,
-            font=("Segoe UI", 10, "bold"),
-        ).pack(side="right")
+        refuse = tk.Button(buttons, text="Refuser", command=self._refuse, bg=COLORS["surface_alt"],
+                           fg=COLORS["text"], activebackground=COLORS["border"],
+                           activeforeground=COLORS["text"], relief="flat", padx=24, pady=9,
+                           font=(FONT, 10))
+        refuse.pack(side="left")
+        tk.Button(buttons, text="Autoriser", command=self._allow, bg=COLORS["accent"], fg="#160B02",
+                  activebackground=COLORS["accent_light"], activeforeground="#160B02",
+                  relief="flat", padx=24, pady=9, font=(FONT, 10, "bold")).pack(side="right")
 
         self.window.update_idletasks()
         x = parent.winfo_rootx() + (parent.winfo_width() - self.window.winfo_width()) // 2
         y = parent.winfo_rooty() + (parent.winfo_height() - self.window.winfo_height()) // 2
         self.window.geometry(f"+{max(x, 0)}+{max(y, 0)}")
         self.window.grab_set()
-        self.window.focus_set()
+        refuse.focus_set()
         parent.wait_window(self.window)
 
     def _allow(self) -> None:
@@ -110,6 +218,107 @@ class ActionConfirmDialog:
         self.window.destroy()
 
 
+class Bubble:
+    """Bulle de conversation aux coins arrondis, qui se redimensionne avec la fenêtre."""
+
+    PAD_X, PAD_Y, RADIUS = 18, 12, 18
+
+    def __init__(self, parent, kind: str, title: str, wrap: int) -> None:
+        self.fill, self.border, self.title_color = bubble_colors(kind)
+        self.text_color = COLORS["accent_light"] if kind == "user" else COLORS["text"]
+        self.title = title
+        self.body = ""
+        self.wrap = wrap
+        self.canvas = tk.Canvas(parent, bg=COLORS["surface"], highlightthickness=0, height=10, width=10)
+        self.redraw()
+
+    def set_text(self, text: str) -> None:
+        self.body = text
+        self.redraw()
+
+    def set_wrap(self, wrap: int) -> None:
+        self.wrap = wrap
+        self.redraw()
+
+    def redraw(self) -> None:
+        c = self.canvas
+        c.delete("all")
+        title = c.create_text(self.PAD_X, self.PAD_Y, text=self.title, anchor="nw",
+                              fill=self.title_color, font=(FONT, 9, "bold"))
+        tb = c.bbox(title)
+        body = c.create_text(self.PAD_X, tb[3] + 4, text=self.body or " ", anchor="nw",
+                             fill=self.text_color, font=(FONT, 11), width=self.wrap)
+        bb = c.bbox(body)
+        width = max(tb[2], bb[2]) + self.PAD_X
+        height = bb[3] + self.PAD_Y
+        shape = round_rect(c, 1, 1, width - 1, height - 1, self.RADIUS, fill=self.fill,
+                           outline=self.border, width=1.5)
+        c.tag_lower(shape)
+        c.configure(width=width, height=height)
+
+
+class ConversationView:
+    """Conversation en bulles arrondies dans un widget Text (défilement natif)."""
+
+    def __init__(self, parent) -> None:
+        self.frame = tk.Frame(parent, bg=COLORS["surface"])
+        self.frame.grid_columnconfigure(0, weight=1)
+        self.frame.grid_rowconfigure(0, weight=1)
+        self.text = tk.Text(self.frame, wrap="word", state="disabled", bg=COLORS["surface"],
+                            relief="flat", padx=14, pady=12, cursor="arrow", highlightthickness=0)
+        self.text.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(self.frame, orient="vertical", command=self.text.yview,
+                               style="iosia.Vertical.TScrollbar")
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.text.configure(yscrollcommand=scroll.set)
+        self.text.tag_configure("droite", justify="right")
+        self.text.tag_configure("gauche", justify="left")
+        self.bubbles: list[Bubble] = []
+        self._last_width = 0
+        self.text.bind("<Configure>", self._rewrap)
+
+    def _wrap(self) -> int:
+        return max(240, int(self.text.winfo_width() * 0.64))
+
+    def _rewrap(self, _event=None) -> None:
+        width = self.text.winfo_width()
+        if abs(width - self._last_width) < 8:
+            return
+        self._last_width = width
+        for bubble in self.bubbles:
+            bubble.set_wrap(self._wrap())
+
+    def add(self, kind: str, title: str, message: str, animate: bool, root) -> None:
+        bubble = Bubble(self.text, kind, title, self._wrap())
+        if not animate:
+            bubble.set_text(message)
+        self.bubbles.append(bubble)
+        self.text.configure(state="normal")
+        start = self.text.index("end-1c")
+        self.text.window_create("end", window=bubble.canvas, padx=6, pady=6)
+        self.text.insert("end", "\n")
+        self.text.tag_add("droite" if kind == "user" else "gauche", start, "end-1c")
+        self.text.configure(state="disabled")
+        self.text.see("end")
+        if animate:
+            self._type(bubble, message, typing_steps(message), 0, root)
+
+    def _type(self, bubble: Bubble, message: str, steps: list[int], index: int, root) -> None:
+        try:
+            bubble.set_text(message[: steps[index]])
+        except tk.TclError:
+            return  # bulle détruite (nouvelle conversation)
+        self.text.see("end")
+        if index + 1 < len(steps):
+            root.after(16, self._type, bubble, message, steps, index + 1, root)
+
+    def clear(self) -> None:
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.configure(state="disabled")
+        self.bubbles.clear()
+
+
 class IosIAGui:
     """Application principale, avec appels IA hors du fil graphique."""
 
@@ -119,275 +328,550 @@ class IosIAGui:
         self.pending = False
         self.closed = False
         self.ui_queue = queue.Queue()
-        self.background_index = 0
+        self.history: list[tuple[str, str, str]] = []  # (genre, titre, message)
+        self.prefs = load_interface_prefs()
+        self.mode = self.prefs.get("mode", "fenetre")
+        self.banner_photo = None
+        self.desk_photo = None
+        self.dock_photos: list = []
+        self.journal = None
+        self.chat_open = False
+        self.stats_text = "Mesure du système…"
+        threading.Thread(target=self._stats_worker, daemon=True).start()
         self.root.title("ios-ia — Bureau IA")
-        self.root.geometry("1180x760")
-        self.root.minsize(940, 620)
-        self.root.configure(bg=COLORS["background"])
+        self.root.geometry("1240x800")
+        self.root.minsize(980, 660)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
-        self._build()
+        self.build()
+        self._welcome()
+        self.root.after(100, self._process_ui_queue)
+        self.root.after(1000, self._tick)
+
+    # --- Construction ---------------------------------------------------------
+
+    def build(self) -> None:
+        """(Re)construit toute l'interface : sert aussi au changement de thème en direct."""
+
+        for child in self.root.winfo_children():
+            child.destroy()
+        for index in range(4):
+            self.root.grid_rowconfigure(index, weight=0)
+        self.journal = None
+        self.root.configure(bg=COLORS["background"])
+        self._styles()
+        self.root.grid_columnconfigure(0, weight=1)
+        if self.mode == "bureau":
+            self.root.geometry(f"{self.root.winfo_screenwidth()}x{self.root.winfo_screenheight()}+0+0")
+            self.root.attributes("-fullscreen", True)
+            self.root.grid_rowconfigure(0, weight=1)
+            self._build_desktop()
+        else:
+            self.root.attributes("-fullscreen", False)
+            self.root.geometry("1240x800")
+            self.root.grid_rowconfigure(2, weight=1)
+            self._build_hero()
+            self._build_powers()
+            self._build_body()
+            self._build_footer()
         self.set_brain(brain_from_agent(self.agent))
         self.refresh_journal()
-        self.append_message(
-            "system",
-            "Bienvenue dans ios-ia. Pose une question ou demande une action. "
-            "Les actions sensibles nécessitent toujours ton autorisation.",
-        )
-        self.root.after(100, self._process_ui_queue)
-
-    def _build(self) -> None:
-        self.root.grid_columnconfigure(0, weight=1)
-        self.root.grid_rowconfigure(1, weight=1)
-
-        header = tk.Frame(self.root, bg=COLORS["background"], padx=24, pady=18)
-        header.grid(row=0, column=0, sticky="ew")
-        tk.Label(
-            header,
-            text="ios-ia",
-            bg=COLORS["background"],
-            fg=COLORS["accent"],
-            font=("Segoe UI", 24, "bold"),
-        ).pack(side="left")
-        tk.Label(
-            header,
-            text="BUREAU IA",
-            bg=COLORS["background"],
-            fg=COLORS["muted"],
-            font=("Segoe UI", 9, "bold"),
-        ).pack(side="left", padx=(12, 24))
-        self.brain_label = tk.Label(
-            header,
-            text="● IA",
-            bg=COLORS["surface"],
-            fg=COLORS["accent_light"],
-            font=("Segoe UI", 10, "bold"),
-            padx=14,
-            pady=7,
-        )
-        self.brain_label.pack(side="left")
-        self._button(header, "Permissions", self.show_permissions).pack(side="right", padx=(8, 0))
-        self.background_button = self._button(header, "Fond : Noir", self.cycle_background)
-        self.background_button.pack(side="right", padx=(8, 0))
-        self._button(header, "Nouvelle conversation", self.new_conversation).pack(side="right")
-
-        self.body = tk.Frame(self.root, bg=COLORS["background"], padx=24)
-        self.body.grid(row=1, column=0, sticky="nsew")
-        self.body.grid_columnconfigure(0, weight=1)
-        self.body.grid_rowconfigure(0, weight=1)
-
-        conversation_card = tk.Frame(
-            self.body,
-            bg=COLORS["surface"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=18,
-            pady=16,
-        )
-        conversation_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
-        conversation_card.grid_columnconfigure(0, weight=1)
-        conversation_card.grid_rowconfigure(1, weight=1)
-        tk.Label(
-            conversation_card,
-            text="Conversation IA",
-            bg=COLORS["surface"],
-            fg=COLORS["text"],
-            font=("Segoe UI", 13, "bold"),
-        ).grid(row=0, column=0, sticky="w", pady=(0, 12))
-
-        text_frame = tk.Frame(conversation_card, bg=COLORS["surface"])
-        text_frame.grid(row=1, column=0, sticky="nsew")
-        text_frame.grid_columnconfigure(0, weight=1)
-        text_frame.grid_rowconfigure(0, weight=1)
-        self.conversation = tk.Text(
-            text_frame,
-            wrap="word",
-            state="disabled",
-            bg="#0B0A09",
-            fg=COLORS["text"],
-            insertbackground=COLORS["accent"],
-            selectbackground=COLORS["border"],
-            relief="flat",
-            padx=16,
-            pady=14,
-            font=("Segoe UI", 11),
-            spacing1=3,
-            spacing3=7,
-        )
-        self.conversation.grid(row=0, column=0, sticky="nsew")
-        conversation_scroll = ttk.Scrollbar(
-            text_frame, orient="vertical", command=self.conversation.yview
-        )
-        conversation_scroll.grid(row=0, column=1, sticky="ns")
-        self.conversation.configure(yscrollcommand=conversation_scroll.set)
-        self._configure_conversation_tags()
-
-        input_frame = tk.Frame(conversation_card, bg=COLORS["surface_alt"], padx=10, pady=10)
-        input_frame.grid(row=2, column=0, sticky="ew", pady=(14, 0))
-        input_frame.grid_columnconfigure(0, weight=1)
-        self.input = tk.Text(
-            input_frame,
-            height=3,
-            wrap="word",
-            bg=COLORS["surface_alt"],
-            fg=COLORS["accent_light"],
-            insertbackground=COLORS["accent"],
-            relief="flat",
-            font=("Segoe UI", 11),
-            padx=8,
-            pady=8,
-        )
-        self.input.grid(row=0, column=0, sticky="ew", padx=(0, 10))
-        self.input.bind("<Return>", self._on_return)
-        self.send_button = tk.Button(
-            input_frame,
-            text="Envoyer",
-            command=self.send_current,
-            bg=COLORS["accent"],
-            fg="#160B02",
-            activebackground=COLORS["accent_light"],
-            activeforeground="#160B02",
-            disabledforeground=COLORS["muted"],
-            relief="flat",
-            padx=18,
-            pady=10,
-            font=("Segoe UI", 10, "bold"),
-        )
-        self.send_button.grid(row=0, column=1, sticky="s")
-
-        journal_card = tk.Frame(
-            self.body,
-            bg=COLORS["surface"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-            padx=16,
-            pady=16,
-            width=370,
-        )
-        journal_card.grid(row=0, column=1, sticky="nsew")
-        journal_card.grid_propagate(False)
-        journal_card.grid_columnconfigure(0, weight=1)
-        journal_card.grid_rowconfigure(1, weight=1)
-        tk.Label(
-            journal_card,
-            text="Journal des actions",
-            bg=COLORS["surface"],
-            fg=COLORS["text"],
-            font=("Segoe UI", 13, "bold"),
-        ).grid(row=0, column=0, sticky="w", pady=(0, 12))
-
-        style = ttk.Style(self.root)
-        style.theme_use("clam")
-        style.configure(
-            "iosia.Treeview",
-            background="#0B0A09",
-            fieldbackground="#0B0A09",
-            foreground=COLORS["text"],
-            bordercolor=COLORS["border"],
-            rowheight=32,
-            font=("Segoe UI", 9),
-        )
-        style.configure(
-            "iosia.Treeview.Heading",
-            background=COLORS["surface_alt"],
-            foreground=COLORS["accent_light"],
-            relief="flat",
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.map("iosia.Treeview", background=[("selected", COLORS["border"])])
-        self.journal = ttk.Treeview(
-            journal_card,
-            columns=("time", "action", "status", "brain"),
-            show="headings",
-            style="iosia.Treeview",
-        )
-        for column, title, width in (
-            ("time", "Heure", 52),
-            ("action", "Action", 110),
-            ("status", "Statut", 75),
-            ("brain", "Cerveau", 68),
-        ):
-            self.journal.heading(column, text=title)
-            self.journal.column(column, width=width, minwidth=45, stretch=True)
-        self.journal.grid(row=1, column=0, sticky="nsew")
-        self._button(journal_card, "Actualiser le journal", self.refresh_journal).grid(
-            row=2, column=0, sticky="ew", pady=(12, 0)
-        )
-
-        footer = tk.Frame(self.root, bg=COLORS["background"], padx=24, pady=12)
-        footer.grid(row=2, column=0, sticky="ew")
-        self.status_label = tk.Label(
-            footer,
-            text="",
-            bg=COLORS["background"],
-            fg=COLORS["muted"],
-            font=("Segoe UI", 9),
-        )
-        self.status_label.pack(side="left")
-        tk.Label(
-            footer,
-            text="Fonds temporaires unis · images à venir",
-            bg=COLORS["background"],
-            fg=COLORS["muted"],
-            font=("Segoe UI", 9),
-        ).pack(side="right")
         self._show_mode()
 
-    def _configure_conversation_tags(self) -> None:
-        self.conversation.tag_configure(
-            "user", foreground=COLORS["accent_light"], font=("Segoe UI", 11, "bold")
-        )
-        self.conversation.tag_configure("claude", foreground=COLORS["accent"])
-        self.conversation.tag_configure("ollama", foreground=COLORS["ollama"])
-        self.conversation.tag_configure("regles", foreground=COLORS["muted"])
-        self.conversation.tag_configure("system", foreground=COLORS["muted"])
-        self.conversation.tag_configure("error", foreground=COLORS["danger"])
-        self.conversation.tag_configure("hybride", foreground=COLORS["accent_light"])
-        self.conversation.tag_configure("inconnu", foreground=COLORS["accent_light"])
+    def switch_mode(self, mode: str) -> None:
+        self.mode = mode
+        self.prefs["mode"] = mode
+        save_interface_prefs(self.prefs)
+        self.build()
+
+    # --- Mode bureau plein écran --------------------------------------------------
+
+    def _build_desktop(self) -> None:
+        self.desk = tk.Canvas(self.root, bg=COLORS["background"], highlightthickness=0)
+        self.desk.grid(row=0, column=0, sticky="nsew")
+        pill = "#0B0806"
+
+        # Barre ios-ia : écrire à l'IA, directement sur le bureau
+        self.top_bar = tk.Frame(self.desk, bg=pill)
+        tk.Label(self.top_bar, text="ia", bg=COLORS["accent"], fg="#160B02", font=(FONT, 12, "bold"),
+                 padx=8, pady=1).pack(side="left", padx=(4, 10))
+        self.input = tk.Entry(self.top_bar, bg=pill, fg=COLORS["accent_light"], relief="flat",
+                              insertbackground=COLORS["accent"], font=(FONT, 14))
+        self.input.pack(side="left", fill="x", expand=True, ipady=5)
+        self.input.bind("<Return>", lambda e: self.send_current())
+        self.input.bind("<Key>", lambda e: self.set_chat(True) if e.char and e.char.isprintable() else None)
+        self.send_button = RoundButton(self.top_bar, "Envoyer", self.send_current, fill=COLORS["accent"],
+                                       outline=COLORS["accent"], fg="#160B02",
+                                       hover_fill=COLORS["accent_light"], hover_fg="#160B02",
+                                       font=(FONT, 10, "bold"), padx=18, pady=7, radius=16)
+        self.send_button.pack(side="right", padx=(10, 2))
+
+        # Boutons du coin
+        self.corner = tk.Frame(self.desk, bg=COLORS["background"])
+        self.brain_label = RoundButton(self.corner, "● Règles hors ligne ", None, fill=pill,
+                                       outline=COLORS["border"], fg=COLORS["accent_light"],
+                                       font=(FONT, 10, "bold"), padx=14, pady=8, radius=16)
+        self.brain_label.pack(side="left", padx=4)
+        self._button(self.corner, "Journal", self.show_journal).pack(side="left", padx=4)
+        self._button(self.corner, "Réglages", self.show_settings).pack(side="left", padx=4)
+        self._button(self.corner, "Mode fenêtre", lambda: self.switch_mode("fenetre")).pack(side="left", padx=4)
+        self._button(self.corner, "✕", self.close).pack(side="left", padx=4)
+
+        # Conversation au centre
+        self.center = tk.Frame(self.desk, bg=COLORS["surface"])
+        self.center.grid_columnconfigure(0, weight=1)
+        self.center.grid_rowconfigure(0, weight=1)
+        self.conversation = ConversationView(self.center)
+        self.conversation.frame.grid(row=0, column=0, sticky="nsew")
+        for kind, title, message in self.history:
+            self.conversation.add(kind, title, message, animate=False, root=self.root)
+        footer = tk.Frame(self.center, bg=COLORS["surface"])
+        footer.grid(row=1, column=0, sticky="ew", padx=8, pady=(6, 0))
+        self.status_label = tk.Label(footer, text="", bg=COLORS["surface"], fg=COLORS["muted"],
+                                     font=(FONT, 9), anchor="w")
+        self.status_label.pack(side="left")
+        self._button(footer, "▴ Réduire la conversation", lambda: self.set_chat(False)).pack(side="right")
+
+        # Dock
+        self.dock = tk.Frame(self.desk, bg=pill)
+        self._fill_dock()
+
+        self.desk.bind("<Configure>", lambda e: self._draw_desktop())
+        self.input.focus_set()
+
+    def set_chat(self, open_: bool) -> None:
+        """Bureau normal au repos ; la conversation apparaît dès qu'on écrit."""
+
+        if self.mode != "bureau" or open_ == self.chat_open:
+            return
+        self.chat_open = open_
+        self._draw_desktop()
+
+    def _stats_worker(self) -> None:
+        """Mesure le système toutes les 5 secondes, hors du fil graphique."""
+
+        import time
+
+        while not self.closed:
+            try:
+                text = pouvoirs.format_quick_stats(pouvoirs.quick_stats())
+            except Exception:  # noqa: BLE001 - psutil absent : on n'affiche rien
+                text = ""
+            self.ui_queue.put(("stats", text))
+            time.sleep(5)
+
+    def _fill_dock(self) -> None:
+        for child in self.dock.winfo_children():
+            child.destroy()
+        self.dock_photos = []
+        apps = lanceur.list_apps()
+        pins = self.prefs.get("dock")
+        if not isinstance(pins, list):
+            pins = lanceur.default_pins(apps)
+        for ident in pins:
+            app = lanceur.find_app(ident, apps)
+            if app:
+                self._dock_item(app)
+        separator = tk.Frame(self.dock, bg=COLORS["border"], width=2, height=44)
+        separator.pack(side="left", padx=10, pady=6)
+        for label, command in (("Terminal ia", self._terminal), ("Pouvoirs", self.powers_menu), ("Thème", self.theme_menu),
+                               ("Fond", self.wallpaper_menu), ("＋", self.add_app_menu)):
+            self._dock_tool(label, command)
+
+    def _dock_icon(self, app) -> object | None:
+        if Image is None:
+            return None
+        path = lanceur.icon_path(app.icon)
+        try:
+            if path:
+                image = Image.open(path).convert("RGBA").resize((40, 40))
+            else:  # tuile avec l'initiale, si l'icône est introuvable
+                image = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+                draw = ImageDraw.Draw(image)
+                draw.rounded_rectangle((0, 0, 39, 39), 10, fill=(32, 22, 12, 255),
+                                       outline=(255, 122, 0, 255), width=2)
+                draw.text((14, 10), app.name[:1].upper(), fill=(255, 178, 91, 255))
+            photo = ImageTk.PhotoImage(image)
+        except OSError:
+            return None
+        self.dock_photos.append(photo)
+        return photo
+
+    def _dock_item(self, app) -> None:
+        item = tk.Frame(self.dock, bg=self.dock.cget("bg"), cursor="hand2")
+        item.pack(side="left", padx=6, pady=4)
+        photo = self._dock_icon(app)
+        icon = tk.Label(item, image=photo, bg=item.cget("bg")) if photo else tk.Label(
+            item, text=app.name[:1], fg=COLORS["accent_light"], bg=item.cget("bg"), font=(FONT, 16, "bold"))
+        icon.pack()
+        name = tk.Label(item, text=app.name[:16], fg=COLORS["muted"], bg=item.cget("bg"), font=(FONT, 8))
+        name.pack()
+        for widget in (item, icon, name):
+            widget.bind("<Button-1>", lambda e, a=app: self._launch(a))
+            widget.bind("<Button-3>", lambda e, a=app: self._unpin(a))
+
+    def _dock_tool(self, label: str, command) -> None:
+        RoundButton(self.dock, label, command, font=(FONT, 10, "bold"), padx=14, pady=9,
+                    radius=16).pack(side="left", padx=4, pady=6)
+
+    def _terminal(self) -> None:
+        error = lanceur.open_ios_ia_terminal()
+        if error:
+            self.append_message("error", error)
+
+    def _launch(self, app) -> None:
+        error = lanceur.launch(app)
+        if error:
+            self.append_message("error", error)
+
+    def _unpin(self, app) -> None:
+        pins = self.prefs.get("dock")
+        if not isinstance(pins, list):
+            pins = lanceur.default_pins()
+        if app.ident in pins:
+            pins.remove(app.ident)
+            self.prefs["dock"] = pins
+            save_interface_prefs(self.prefs)
+            self._fill_dock()
+            self._draw_desktop()
+
+    def add_app_menu(self) -> None:
+        menu = tk.Menu(self.root, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
+                       activebackground=COLORS["accent"], activeforeground="#160B02")
+        menu.add_command(label="Épingler au dock (clic droit sur une icône pour l'enlever)",
+                         state="disabled")
+        pins = self.prefs.get("dock")
+        if not isinstance(pins, list):
+            pins = lanceur.default_pins()
+        for app in lanceur.list_apps()[:60]:
+            if app.ident not in pins:
+                menu.add_command(label=f"   {app.name}", command=lambda a=app: self._pin(a))
+        self._popup(menu)
+
+    def _pin(self, app) -> None:
+        pins = self.prefs.get("dock")
+        if not isinstance(pins, list):
+            pins = lanceur.default_pins()
+        pins.append(app.ident)
+        self.prefs["dock"] = pins
+        save_interface_prefs(self.prefs)
+        self._fill_dock()
+        self._draw_desktop()
+
+    def powers_menu(self) -> None:
+        menu = tk.Menu(self.root, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
+                       activebackground=COLORS["accent"], activeforeground="#160B02")
+        for label, action, arguments in QUICK_ACTIONS:
+            menu.add_command(label=label, command=lambda a=action, g=arguments: self.run_action(a, g))
+        menu.add_separator()
+        menu.add_command(label="＋ Ajouter une image à « Mes fonds »", command=self.add_image)
+        self._popup(menu)
+
+    def _draw_desktop(self) -> None:
+        canvas = self.desk
+        canvas.delete("deco")
+        width, height = max(canvas.winfo_width(), 800), max(canvas.winfo_height(), 600)
+        source = banner_source(self.prefs)
+        if Image and source:
+            try:
+                image = Image.open(source).convert("RGB")
+                ratio = max(width / image.width, height / image.height)
+                image = image.resize((int(image.width * ratio) + 1, int(image.height * ratio) + 1))
+                left, top = (image.width - width) // 2, (image.height - height) // 2
+                self.desk_photo = ImageTk.PhotoImage(image.crop((left, top, left + width, top + height)))
+                canvas.create_image(0, 0, image=self.desk_photo, anchor="nw", tags="deco")
+            except OSError:
+                self.desk_photo = None
+        now = datetime.now()
+        canvas.create_text(42, 50, text=clock_text(now), anchor="w", fill=COLORS["text"],
+                           font=(FONT, 30, "bold"), tags=("deco", "clock"))
+        canvas.create_text(44, 88, text=greeting(now, user_first_name(self.prefs)), anchor="w",
+                           fill=COLORS["accent_light"], font=(FONT, 11), tags=("deco", "greet"))
+
+        bottom_bar = self.prefs.get("barre_position", "haut") == "bas"
+        dock_h = 86
+        bar_w = min(820, width - 760) if width > 1500 else min(720, width - 80)
+        bar_h = 58
+        bar_y = height - dock_h - bar_h - 40 if bottom_bar else 22
+        bar_x = (width - bar_w) // 2
+        if not bottom_bar and width <= 1500:
+            bar_y = 120  # écran étroit : sous l'horloge
+        round_rect(canvas, bar_x, bar_y, bar_x + bar_w, bar_y + bar_h, 28, fill="#0B0806",
+                   outline=COLORS["accent"], width=2, tags="deco")
+        self._place(canvas, "top_bar", self.top_bar, bar_x + 16, bar_y + 9, bar_w - 32, bar_h - 18)
+
+        self._place(canvas, "corner", self.corner, width - 24, 24, None, None, anchor="ne")
+
+        # Infos du système en direct, en haut
+        stats_y = bar_y + bar_h + 22 if not bottom_bar else 124
+        stats_w = min(860, width - 120)
+        round_rect(canvas, (width - stats_w) // 2, stats_y - 16, (width + stats_w) // 2, stats_y + 16,
+                   16, fill="#0B0806", outline=COLORS["border"], width=1, tags="deco")
+        canvas.create_text(width // 2, stats_y, text=self.stats_text, fill=COLORS["accent_light"],
+                           font=(FONT, 10), tags=("deco", "stats"))
+
+        card_w = min(1000, width - 160)
+        card_top = stats_y + 34 if not bottom_bar else stats_y + 34
+        card_bottom = (bar_y - 24) if bottom_bar else height - dock_h - 46
+        card_x = (width - card_w) // 2
+        if self.chat_open:
+            round_rect(canvas, card_x, card_top, card_x + card_w, card_bottom, 26,
+                       fill=COLORS["surface"], outline=COLORS["border"], width=2, tags="deco")
+            self._place(canvas, "center", self.center, card_x + 14, card_top + 14, card_w - 28,
+                        card_bottom - card_top - 28)
+            canvas.itemconfigure("center", state="normal")
+        else:
+            self._place(canvas, "center", self.center, card_x + 14, card_top + 14, card_w - 28,
+                        max(100, card_bottom - card_top - 28))
+            canvas.itemconfigure("center", state="hidden")
+            if self.history:
+                round_rect(canvas, width // 2 - 150, stats_y + 30, width // 2 + 150, stats_y + 62, 16,
+                           fill="#0B0806", outline=COLORS["accent"], width=1, tags=("deco", "reopen"))
+                canvas.create_text(width // 2, stats_y + 46, text="▾ Voir la conversation",
+                                   fill=COLORS["accent_light"], font=(FONT, 10, "bold"),
+                                   tags=("deco", "reopen"))
+                canvas.tag_bind("reopen", "<Button-1>", lambda e: self.set_chat(True))
+
+        self.dock.update_idletasks()
+        dock_w = self.dock.winfo_reqwidth() + 40
+        dock_x = (width - dock_w) // 2
+        dock_y = height - dock_h - 16
+        round_rect(canvas, dock_x, dock_y, dock_x + dock_w, dock_y + dock_h, 30, fill="#0B0806",
+                   outline=COLORS["accent"], width=2, tags="deco")
+        self._place(canvas, "dock", self.dock, dock_x + 20, dock_y + (dock_h - self.dock.winfo_reqheight()) // 2,
+                    None, None)
+        for tag in ("top_bar", "corner", "center", "dock"):
+            canvas.tag_raise(tag)
+
+    def _place(self, canvas, tag, widget, x, y, w, h, anchor="nw") -> None:
+        if not canvas.find_withtag(tag):
+            canvas.create_window(x, y, window=widget, anchor=anchor, tags=tag)
+        else:
+            canvas.coords(tag, x, y)
+        options = {}
+        if w:
+            options["width"] = w
+        if h:
+            options["height"] = h
+        if options:
+            canvas.itemconfigure(tag, **options)
+
+    def show_journal(self) -> None:
+        window = tk.Toplevel(self.root)
+        window.title("Journal des actions — ios-ia")
+        window.configure(bg=COLORS["surface"], padx=16, pady=14)
+        window.geometry("520x460")
+        tree = ttk.Treeview(window, columns=("time", "action", "status", "brain"), show="headings",
+                            style="iosia.Treeview")
+        for column, title, width in (("time", "Heure", 60), ("action", "Action", 200),
+                                     ("status", "Statut", 100), ("brain", "Cerveau", 90)):
+            tree.heading(column, text=title)
+            tree.column(column, width=width, stretch=True)
+        tree.pack(fill="both", expand=True)
+        try:
+            events = self.agent.service.recent_actions(30)
+        except Exception:  # noqa: BLE001
+            events = []
+        for row in journal_rows(events):
+            action = row["action"] + (f" · {row['detail']}" if row["detail"] else "")
+            tree.insert("", "end", values=(row["time"], action, row["status"], row["brain"]))
+        self._button(window, "Fermer", window.destroy).pack(anchor="e", pady=(10, 0))
+
+    def _styles(self) -> None:
+        style = ttk.Style(self.root)
+        style.theme_use("clam")
+        style.configure("iosia.Treeview", background="#0B0A09", fieldbackground="#0B0A09",
+                        foreground=COLORS["text"], bordercolor=COLORS["border"], rowheight=30,
+                        font=(FONT, 9))
+        style.configure("iosia.Treeview.Heading", background=COLORS["surface_alt"],
+                        foreground=COLORS["accent_light"], relief="flat", font=(FONT, 9, "bold"))
+        style.map("iosia.Treeview", background=[("selected", COLORS["border"])])
+        style.configure("iosia.Vertical.TScrollbar", background=COLORS["surface_alt"],
+                        troughcolor=COLORS["surface"], bordercolor=COLORS["surface"],
+                        arrowcolor=COLORS["accent_light"])
+
+    def _build_hero(self) -> None:
+        self.hero = tk.Canvas(self.root, height=HERO_HEIGHT, bg=COLORS["background"],
+                              highlightthickness=0)
+        self.hero.grid(row=0, column=0, sticky="ew")
+        self.hero.bind("<Configure>", lambda e: self._draw_hero())
+        bar = tk.Frame(self.hero, bg=COLORS["background"])
+        self.brain_label = RoundButton(bar, "● Règles hors ligne ", None, fill=COLORS["surface"],
+                                       outline=COLORS["border"], fg=COLORS["accent_light"],
+                                       font=(FONT, 10, "bold"), padx=14, pady=8, radius=16)
+        self.brain_label.pack(side="left", padx=(0, 10))
+        self._button(bar, "Nouvelle conversation", self.new_conversation).pack(side="left", padx=4)
+        self._button(bar, "Barre ios-ia", self.open_bar).pack(side="left", padx=4)
+        self._button(bar, "Plein écran", lambda: self.switch_mode("bureau")).pack(side="left", padx=4)
+        self._button(bar, "Réglages", self.show_settings).pack(side="left", padx=4)
+        self._button(bar, "Permissions", self.show_permissions).pack(side="left", padx=4)
+        self.hero_bar = self.hero.create_window(0, 0, window=bar, anchor="ne")
+
+    def _draw_hero(self) -> None:
+        canvas = self.hero
+        canvas.delete("deco")
+        width = max(canvas.winfo_width(), 600)
+        source = banner_source(self.prefs)
+        if Image and source:
+            try:
+                image = Image.open(source).convert("RGB")
+                ratio = max(width / image.width, HERO_HEIGHT / image.height)
+                image = image.resize((int(image.width * ratio) + 1, int(image.height * ratio) + 1))
+                top = max(0, (image.height - HERO_HEIGHT) // 3)
+                left = (image.width - width) // 2
+                image = image.crop((left, top, left + width, top + HERO_HEIGHT)).convert("RGBA")
+                shade = Image.new("RGBA", image.size, (0, 0, 0, 0))
+                draw = ImageDraw.Draw(shade)
+                for x in range(0, width, 4):  # ombre à gauche pour lire le texte
+                    alpha = int(225 * max(0.0, 1 - x / (width * 0.62)))
+                    draw.rectangle((x, 0, x + 4, HERO_HEIGHT), fill=(0, 0, 0, alpha))
+                draw.rectangle((0, HERO_HEIGHT - 60, width, HERO_HEIGHT), fill=(0, 0, 0, 90))
+                image = Image.alpha_composite(image, shade)
+                self.banner_photo = ImageTk.PhotoImage(image)
+                canvas.create_image(0, 0, image=self.banner_photo, anchor="nw", tags="deco")
+            except OSError:
+                self.banner_photo = None
+        canvas.create_line(0, HERO_HEIGHT - 2, width, HERO_HEIGHT - 2, fill=COLORS["accent"],
+                           width=2, tags="deco")
+        canvas.create_text(36, 52, text="ios-ia", anchor="w", fill=COLORS["accent"],
+                           font=(FONT, 30, "bold"), tags="deco")
+        canvas.create_text(38, 92, text="BUREAU IA · LEXOS", anchor="w", fill=COLORS["muted"],
+                           font=(FONT, 9, "bold"), tags="deco")
+        now = datetime.now()
+        canvas.create_text(36, 140, text=clock_text(now), anchor="w", fill=COLORS["text"],
+                           font=(FONT, 34, "bold"), tags=("deco", "clock"))
+        canvas.create_text(38, 180, text=greeting(now, user_first_name(self.prefs)), anchor="w",
+                           fill=COLORS["accent_light"], font=(FONT, 11), tags=("deco", "greet"))
+        canvas.coords(self.hero_bar, width - 24, 26)
+        canvas.tag_raise(self.hero_bar)
+
+    def _tick(self) -> None:
+        if self.closed:
+            return
+        now = datetime.now()
+        for canvas in (getattr(self, "hero", None), getattr(self, "desk", None)):
+            try:
+                canvas.itemconfigure("clock", text=clock_text(now))
+                canvas.itemconfigure("greet", text=greeting(now, user_first_name(self.prefs)))
+            except (tk.TclError, AttributeError):
+                pass
+        self.root.after(15_000, self._tick)
+
+    def _build_powers(self) -> None:
+        bar = tk.Frame(self.root, bg=COLORS["background"], padx=24, pady=14)
+        bar.grid(row=1, column=0, sticky="ew")
+        tk.Label(bar, text="POUVOIRS", bg=COLORS["background"], fg=COLORS["muted"],
+                 font=(FONT, 9, "bold")).pack(side="left", padx=(0, 12))
+        for label, action, arguments in QUICK_ACTIONS:
+            self._tile(bar, label, lambda a=action, g=arguments: self.run_action(a, g)).pack(
+                side="left", padx=4)
+        self._tile(bar, "Thème ▾", self.theme_menu).pack(side="left", padx=4)
+        self._tile(bar, "Fond d'écran ▾", self.wallpaper_menu).pack(side="left", padx=4)
+        self._tile(bar, "＋ Ajouter une image", self.add_image).pack(side="left", padx=4)
+
+    def _build_body(self) -> None:
+        body = tk.Frame(self.root, bg=COLORS["background"], padx=24)
+        body.grid(row=2, column=0, sticky="nsew")
+        body.grid_columnconfigure(0, weight=1)
+        body.grid_rowconfigure(0, weight=1)
+
+        left = tk.Frame(body, bg=COLORS["surface"], highlightthickness=1,
+                        highlightbackground=COLORS["border"], padx=14, pady=12)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        left.grid_columnconfigure(0, weight=1)
+        left.grid_rowconfigure(1, weight=1)
+        tk.Label(left, text="Conversation", bg=COLORS["surface"], fg=COLORS["text"],
+                 font=(FONT, 13, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 6))
+        self.conversation = ConversationView(left)
+        self.conversation.frame.grid(row=1, column=0, sticky="nsew")
+        for kind, title, message in self.history:
+            self.conversation.add(kind, title, message, animate=False, root=self.root)
+
+        entry = tk.Frame(left, bg=COLORS["surface_alt"], padx=12, pady=10)
+        entry.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        entry.grid_columnconfigure(0, weight=1)
+        self.input = tk.Text(entry, height=2, wrap="word", bg=COLORS["surface_alt"],
+                             fg=COLORS["accent_light"], insertbackground=COLORS["accent"],
+                             relief="flat", font=(FONT, 12), padx=8, pady=6)
+        self.input.grid(row=0, column=0, sticky="ew", padx=(0, 10))
+        self.input.bind("<Return>", self._on_return)
+        self.send_button = RoundButton(entry, "Envoyer", self.send_current, fill=COLORS["accent"],
+                                       outline=COLORS["accent"], fg="#160B02",
+                                       hover_fill=COLORS["accent_light"], hover_fg="#160B02",
+                                       font=(FONT, 10, "bold"), padx=22, pady=10, radius=18)
+        self.send_button.grid(row=0, column=1, sticky="s")
+        self.input.focus_set()
+
+        right = tk.Frame(body, bg=COLORS["surface"], highlightthickness=1,
+                         highlightbackground=COLORS["border"], padx=14, pady=12, width=360)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.grid_propagate(False)
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(1, weight=1)
+        tk.Label(right, text="Journal des actions", bg=COLORS["surface"], fg=COLORS["text"],
+                 font=(FONT, 13, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 6))
+        self.journal = ttk.Treeview(right, columns=("time", "action", "status", "brain"),
+                                    show="headings", style="iosia.Treeview")
+        for column, title, width in (("time", "Heure", 50), ("action", "Action", 120),
+                                     ("status", "Statut", 72), ("brain", "Cerveau", 64)):
+            self.journal.heading(column, text=title)
+            self.journal.column(column, width=width, minwidth=40, stretch=True)
+        self.journal.grid(row=1, column=0, sticky="nsew")
+        self._button(right, "Actualiser", self.refresh_journal).grid(row=2, column=0, sticky="ew",
+                                                                       pady=(10, 0))
+
+    def _build_footer(self) -> None:
+        footer = tk.Frame(self.root, bg=COLORS["background"], padx=24, pady=10)
+        footer.grid(row=3, column=0, sticky="ew")
+        self.status_label = tk.Label(footer, text="", bg=COLORS["background"], fg=COLORS["muted"],
+                                     font=(FONT, 9))
+        self.status_label.pack(side="left")
+        tk.Label(footer, text="Produit du Québec · open source", bg=COLORS["background"],
+                 fg=COLORS["muted"], font=(FONT, 9)).pack(side="right")
 
     @staticmethod
     def _button(parent, text, command):
-        return tk.Button(
-            parent,
-            text=text,
-            command=command,
-            bg=COLORS["surface_alt"],
-            fg=COLORS["accent_light"],
-            activebackground=COLORS["border"],
-            activeforeground=COLORS["text"],
-            relief="flat",
-            padx=12,
-            pady=7,
-            font=("Segoe UI", 9),
-        )
+        return RoundButton(parent, text, command, fill=COLORS["surface_alt"], outline=COLORS["border"],
+                           fg=COLORS["accent_light"], hover_fill=COLORS["border"],
+                           hover_fg=COLORS["text"], font=(FONT, 9), padx=14, pady=8, radius=14)
 
-    def _show_mode(self) -> None:
-        mode = (
-            "Mode réel · confirmation avant chaque action"
-            if self.agent.service.state().get("execute")
-            else "Mode simulation · aucune application ouverte réellement"
+    @staticmethod
+    def _tile(parent, text, command):
+        return RoundButton(parent, text, command, font=(FONT, 10, "bold"), padx=16, pady=10,
+                           radius=18)
+
+    # --- Messages ----------------------------------------------------------------
+
+    TITLES = {"user": "Toi", "claude": "Claude", "ollama": "Ollama (IA locale)",
+              "regles": "Règles hors ligne", "hybride": "IA hybride", "system": "ios-ia",
+              "error": "Attention", "inconnu": "IA"}
+
+    def append_message(self, kind: str, message: str, animate: bool = False) -> None:
+        title = self.TITLES.get(kind, "IA")
+        self.history.append((kind, title, message.strip()))
+        self.conversation.add(kind, title, message.strip(), animate, self.root)
+
+    def _welcome(self) -> None:
+        self.append_message(
+            "system",
+            "Bienvenue dans ios-ia. Écris ce que tu veux, ou clique sur un pouvoir. "
+            "Les actions sensibles te demandent toujours ton autorisation.",
         )
-        self.status_label.configure(text=mode)
 
     def set_brain(self, name: str | None) -> None:
         label, color = brain_style(name)
         self.brain_label.configure(text=f"● {label}", fg=color)
 
-    def append_message(self, kind: str, message: str) -> None:
-        labels = {
-            "user": "Toi",
-            "claude": "Claude",
-            "ollama": "Ollama",
-            "regles": "Règles hors ligne",
-            "hybride": "IA hybride",
-            "system": "ios-ia",
-            "error": "Erreur",
-            "inconnu": "IA",
-        }
-        self.conversation.configure(state="normal")
-        self.conversation.insert("end", f"{labels.get(kind, 'IA')}\n", kind)
-        self.conversation.insert("end", f"{message.strip()}\n\n", kind)
-        self.conversation.configure(state="disabled")
-        self.conversation.see("end")
+    def _show_mode(self) -> None:
+        try:
+            execute = self.agent.service.state().get("execute")
+        except Exception:  # noqa: BLE001 - service fermé
+            execute = False
+        self.status_label.configure(
+            text="Mode réel · confirmation avant chaque action sensible" if execute
+            else "Mode simulation · ajoute --execute pour les actions réelles"
+        )
+
+    # --- Envoi à l'IA et boutons rapides ---------------------------------------
 
     def _on_return(self, event):
         if event.state & 0x0001:  # Maj+Entrée : nouvelle ligne.
@@ -396,131 +880,294 @@ class IosIAGui:
         return "break"
 
     def send_current(self) -> None:
+        if isinstance(self.input, tk.Text):
+            text = self.input.get("1.0", "end-1c").strip()
+        else:
+            text = self.input.get().strip()
+        if text and not self.pending:
+            if isinstance(self.input, tk.Text):
+                self.input.delete("1.0", "end")
+            else:
+                self.input.delete(0, "end")
+            self.ask(text)
+
+    def ask(self, text: str) -> None:
         if self.pending:
             return
-        text = self.input.get("1.0", "end-1c").strip()
-        if not text:
-            return
-        self.input.delete("1.0", "end")
+        self.set_chat(True)
         self.append_message("user", text)
-        self.pending = True
-        self.send_button.configure(state="disabled", text="En cours…")
-        self.status_label.configure(text="L’IA prépare une réponse…")
+        self._start("L’IA prépare une réponse…")
         threading.Thread(target=self._worker, args=(text,), daemon=True).start()
+
+    def run_action(self, action: str, arguments: dict, label: str | None = None) -> None:
+        """Bouton rapide : action précise envoyée au service, sans passer par l'IA."""
+
+        if self.pending:
+            return
+        self.set_chat(True)
+        self.append_message("user", label or next(
+            (name for name, act, _ in QUICK_ACTIONS if act == action), action))
+        self._start("ios-ia s'en occupe…")
+        request = ActionRequest(action, dict(arguments))
+        threading.Thread(target=self._action_worker, args=(request,), daemon=True).start()
+
+    def _start(self, status: str) -> None:
+        self.pending = True
+        self.send_button.configure(text="…")
+        self.status_label.configure(text=status)
 
     def _worker(self, text: str) -> None:
         try:
             result = self.agent.handle(text, confirm=self._confirm_from_worker)
-        except Exception as exc:  # L'interface reste utilisable après une erreur inattendue.
+        except Exception as exc:  # noqa: BLE001 - l'interface reste utilisable
             result = ActionResult(False, f"Erreur inattendue : {exc}")
-        self.ui_queue.put(("result", result))
+        self.ui_queue.put(("result", result, None))
+
+    def _action_worker(self, request: ActionRequest) -> None:
+        try:
+            result = self.agent.service.dispatch(request, confirm=self._confirm_from_worker,
+                                                 brain="bouton")
+        except Exception as exc:  # noqa: BLE001
+            result = ActionResult(False, f"Erreur inattendue : {exc}")
+        self.ui_queue.put(("result", result, request))
 
     def _process_ui_queue(self) -> None:
-        """Exécute tous les appels Tkinter dans le fil principal."""
-
         while True:
             try:
                 item = self.ui_queue.get_nowait()
             except queue.Empty:
                 break
-            kind = item[0]
-            if kind == "result":
-                self._finish(item[1])
-            elif kind == "confirm":
+            if item[0] == "result":
+                self._finish(item[1], item[2])
+            elif item[0] == "stats":
+                self.stats_text = item[1]
+                for canvas in (getattr(self, "desk", None), getattr(self, "hero", None)):
+                    try:
+                        canvas.itemconfigure("stats", text=item[1])
+                    except (tk.TclError, AttributeError):
+                        pass
+            elif item[0] == "confirm":
                 _, request, answer, finished = item
                 try:
-                    dialog = ActionConfirmDialog(self.root, request)
-                    answer.append(dialog.result)
+                    answer.append(ActionConfirmDialog(self.root, request).result)
                 finally:
                     finished.set()
         if not self.closed:
-            self.root.after(100, self._process_ui_queue)
+            self.root.after(80, self._process_ui_queue)
 
     def _confirm_from_worker(self, request: ActionRequest) -> bool:
         finished = threading.Event()
-        answer = []
+        answer: list = []
         self.ui_queue.put(("confirm", request, answer, finished))
         while not finished.wait(0.1):
             if self.closed:
                 return False
         return bool(answer and answer[0])
 
-    def _finish(self, result: ActionResult) -> None:
+    def _finish(self, result: ActionResult, request: ActionRequest | None) -> None:
         if self.closed:
             return
-        brain = "regles" if result.warning else brain_from_agent(self.agent)
-        self.set_brain(brain)
-        if result.warning:
-            self.append_message("system", f"Passage en mode secours : {result.warning}")
-        message = result.message
-        if result.ok and "theme" in result.data:
-            message += " Les couleurs de cette fenêtre changeront au prochain démarrage."
-        self.append_message(brain if result.ok else "error", message)
         self.pending = False
-        self.send_button.configure(state="normal", text="Envoyer")
+        self.send_button.configure(text="Envoyer")
+        if request is None:
+            brain = "regles" if result.warning else brain_from_agent(self.agent)
+            self.set_brain(brain)
+            if result.warning:
+                self.append_message("system", f"Passage en mode secours : {result.warning}")
+            kind = brain if result.ok else "error"
+        else:
+            kind = "system" if result.ok else "error"
+        self.append_message(kind, result.message, animate=True)
         self._show_mode()
         self.refresh_journal()
+        if result.ok and "theme" in result.data:
+            self.apply_theme(result.data["theme"])
+        if result.ok and "wallpaper" in result.data and not result.data.get("simulated"):
+            self._follow_wallpaper(request)
+
+    # --- Thème, fonds et images en direct ---------------------------------------
+
+    def apply_theme(self, theme: str) -> None:
+        apply_user_theme(theme)
+        self.build()
+
+    def _follow_wallpaper(self, request: ActionRequest | None) -> None:
+        """La bannière suit le fond d'écran choisi avec un bouton."""
+
+        if request is None:
+            return
+        if "perso" in request.arguments:
+            self.prefs.update(banniere_perso=request.arguments["perso"])
+        elif "name" in request.arguments:
+            self.prefs.pop("banniere_perso", None)
+            found = builtin_wallpaper(str(request.arguments["name"]))
+            if found:
+                self.prefs["banniere"] = found.stem
+        save_interface_prefs(self.prefs)
+        self._redraw()
+
+    def _redraw(self) -> None:
+        if self.mode == "bureau":
+            self._draw_desktop()
+        else:
+            self._draw_hero()
+
+    def theme_menu(self) -> None:
+        menu = tk.Menu(self.root, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
+                       activebackground=COLORS["accent"], activeforeground="#160B02")
+        for name, colors in THEMES.items():
+            menu.add_command(label=f"■  {name}", foreground="#{:02X}{:02X}{:02X}".format(*colors["accent"]),
+                             command=lambda n=name: self.run_action("set_theme", {"theme": n},
+                                                                    f"Thème {n}"))
+        self._popup(menu)
+
+    def wallpaper_menu(self) -> None:
+        menu = tk.Menu(self.root, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
+                       activebackground=COLORS["accent"], activeforeground="#160B02")
+        menu.add_command(label="Fonds LexOS", state="disabled")
+        for name, description in BUILTIN_WALLPAPERS.items():
+            menu.add_command(label=f"   {description}",
+                             command=lambda n=name: self.run_action("set_wallpaper", {"name": n},
+                                                                    f"Fond d'écran {n}"))
+        personal = list_personal_wallpapers()
+        menu.add_separator()
+        menu.add_command(label="Mes fonds", state="disabled")
+        if not personal:
+            menu.add_command(label="   (aucune image : « ＋ Ajouter une image »)", state="disabled")
+        for path in personal:
+            menu.add_command(label=f"   {path.stem}",
+                             command=lambda p=path.name: self.run_action("set_wallpaper", {"perso": p},
+                                                                         f"Fond d'écran {p}"))
+        self._popup(menu)
+
+    def _popup(self, menu) -> None:
+        x, y = self.root.winfo_pointerx(), self.root.winfo_pointery()
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+    def add_image(self) -> None:
+        """La personne choisit elle-même une image ; ios-ia en garde une copie."""
+
+        if filedialog is None:
+            return
+        chosen = filedialog.askopenfilename(
+            parent=self.root, title="Choisis une image pour « Mes fonds »",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.bmp"), ("Tous les fichiers", "*.*")],
+        )
+        if not chosen:
+            return
+        try:
+            added = add_personal_wallpaper(Path(chosen))
+        except (ValueError, OSError) as exc:
+            self.append_message("error", f"Image refusée : {exc}")
+            return
+        self.append_message(
+            "system",
+            f"Image ajoutée à « Mes fonds » : {added.name}. Choisis-la dans « Fond d'écran ▾ » "
+            "pour en faire ton fond (ta permission sera demandée).",
+        )
+
+    # --- Journal, permissions, barre --------------------------------------------
 
     def refresh_journal(self) -> None:
+        if self.journal is None:
+            return
+        try:
+            events = self.agent.service.recent_actions(20)
+        except Exception:  # noqa: BLE001
+            events = []
         for item in self.journal.get_children():
             self.journal.delete(item)
-        for row in journal_rows(self.agent.service.recent_actions(20)):
+        for row in journal_rows(events):
             action = row["action"] + (f" · {row['detail']}" if row["detail"] else "")
-            self.journal.insert(
-                "",
-                "end",
-                values=(row["time"], action, row["status"], row["brain"]),
-            )
+            self.journal.insert("", "end", values=(row["time"], action, row["status"], row["brain"]))
 
     def new_conversation(self) -> None:
         if self.pending:
             return
         self.agent.reset()
-        self.conversation.configure(state="normal")
-        self.conversation.delete("1.0", "end")
-        self.conversation.configure(state="disabled")
+        self.history.clear()
+        self.conversation.clear()
         self.append_message("system", "Nouvelle conversation. Le contexte a été effacé.")
         self.set_brain(brain_from_agent(self.agent))
-
-    def cycle_background(self) -> None:
-        self.background_index = (self.background_index + 1) % len(TEMP_BACKGROUNDS)
-        name, color = TEMP_BACKGROUNDS[self.background_index]
-        self.root.configure(bg=color)
-        self.body.configure(bg=color)
-        self.background_button.configure(text=f"Fond : {name}")
 
     def show_permissions(self) -> None:
         window = tk.Toplevel(self.root)
         window.title("Permissions — ios-ia")
         window.configure(bg=COLORS["surface"], padx=24, pady=22)
         window.resizable(False, False)
-        tk.Label(
-            window,
-            text="Permissions par action",
-            bg=COLORS["surface"],
-            fg=COLORS["accent"],
-            font=("Segoe UI", 14, "bold"),
-        ).pack(anchor="w", pady=(0, 16))
+        tk.Label(window, text="Permissions par action", bg=COLORS["surface"], fg=COLORS["accent"],
+                 font=(FONT, 14, "bold")).pack(anchor="w", pady=(0, 14))
         labels = {"allow": "Autorisée", "confirm": "Confirmation requise", "deny": "Refusée"}
         for action, permission in self.agent.service.permissions().items():
             row = tk.Frame(window, bg=COLORS["surface"])
-            row.pack(fill="x", pady=4)
-            tk.Label(
-                row,
-                text=action,
-                bg=COLORS["surface"],
-                fg=COLORS["text"],
-                width=24,
-                anchor="w",
-            ).pack(side="left")
-            tk.Label(
-                row,
-                text=labels.get(permission, permission),
-                bg=COLORS["surface"],
-                fg=COLORS["accent_light"],
-                anchor="w",
-            ).pack(side="left")
-        self._button(window, "Fermer", window.destroy).pack(anchor="e", pady=(18, 0))
+            row.pack(fill="x", pady=3)
+            tk.Label(row, text=action, bg=COLORS["surface"], fg=COLORS["text"], width=24,
+                     anchor="w", font=(FONT, 10)).pack(side="left")
+            tk.Label(row, text=labels.get(permission, permission), bg=COLORS["surface"],
+                     fg=COLORS["accent_light"], anchor="w", font=(FONT, 10)).pack(side="left")
+        self._button(window, "Fermer", window.destroy).pack(anchor="e", pady=(16, 0))
+
+    def show_settings(self) -> None:
+        """Réglages de l'interface : barre en haut ou en bas, prénom affiché."""
+
+        window = tk.Toplevel(self.root)
+        window.title("Réglages — ios-ia")
+        window.configure(bg=COLORS["surface"], padx=26, pady=22)
+        window.resizable(False, False)
+        tk.Label(window, text="Réglages de l'interface", bg=COLORS["surface"], fg=COLORS["accent"],
+                 font=(FONT, 14, "bold")).pack(anchor="w", pady=(0, 16))
+
+        tk.Label(window, text="Mode d'affichage", bg=COLORS["surface"], fg=COLORS["text"],
+                 font=(FONT, 11, "bold")).pack(anchor="w")
+        mode = tk.StringVar(value=self.mode)
+        mode_row = tk.Frame(window, bg=COLORS["surface"])
+        mode_row.pack(anchor="w", pady=(4, 14))
+        for value, label in (("fenetre", "Fenêtre d'application"), ("bureau", "Bureau plein écran")):
+            tk.Radiobutton(mode_row, text=label, value=value, variable=mode, bg=COLORS["surface"],
+                           fg=COLORS["text"], selectcolor=COLORS["surface_alt"],
+                           activebackground=COLORS["surface"], activeforeground=COLORS["accent_light"],
+                           font=(FONT, 10)).pack(side="left", padx=(0, 16))
+
+        tk.Label(window, text="Barre ios-ia", bg=COLORS["surface"], fg=COLORS["text"],
+                 font=(FONT, 11, "bold")).pack(anchor="w")
+        position = tk.StringVar(value=self.prefs.get("barre_position", "haut"))
+        row = tk.Frame(window, bg=COLORS["surface"])
+        row.pack(anchor="w", pady=(4, 14))
+        for value, label in (("haut", "En haut du bureau"), ("bas", "En bas du bureau")):
+            tk.Radiobutton(row, text=label, value=value, variable=position, bg=COLORS["surface"],
+                           fg=COLORS["text"], selectcolor=COLORS["surface_alt"],
+                           activebackground=COLORS["surface"], activeforeground=COLORS["accent_light"],
+                           font=(FONT, 10)).pack(side="left", padx=(0, 16))
+
+        tk.Label(window, text="Ton prénom (salutation)", bg=COLORS["surface"], fg=COLORS["text"],
+                 font=(FONT, 11, "bold")).pack(anchor="w")
+        name = tk.Entry(window, bg=COLORS["surface_alt"], fg=COLORS["accent_light"], relief="flat",
+                        insertbackground=COLORS["accent"], font=(FONT, 11), width=28)
+        name.insert(0, self.prefs.get("nom", ""))
+        name.pack(anchor="w", pady=(4, 18), ipady=4)
+
+        def save() -> None:
+            self.prefs["barre_position"] = position.get()
+            self.prefs["nom"] = name.get().strip()[:30]
+            save_interface_prefs(self.prefs)
+            new_mode = mode.get()
+            window.destroy()
+            if new_mode != self.mode:
+                self.switch_mode(new_mode)
+            else:
+                self._redraw()
+
+        buttons = tk.Frame(window, bg=COLORS["surface"])
+        buttons.pack(fill="x")
+        self._button(buttons, "Annuler", window.destroy).pack(side="left")
+        RoundButton(buttons, "Enregistrer", save, fill=COLORS["accent"], outline=COLORS["accent"],
+                    fg="#160B02", hover_fill=COLORS["accent_light"], hover_fg="#160B02").pack(side="right")
+
+    def open_bar(self) -> None:
+        CenterBar(self)
 
     def close(self) -> None:
         self.closed = True
@@ -528,6 +1175,82 @@ class IosIAGui:
             self.agent.close()
         finally:
             self.root.destroy()
+
+
+class CenterBar:
+    """Barre en haut du bureau, centrée, pour parler à ios-ia comme à une recherche."""
+
+    WIDTH = 760
+
+    def __init__(self, app: IosIAGui, standalone: bool = False) -> None:
+        self.app = app
+        self.window = tk.Toplevel(app.root)
+        self.window.overrideredirect(True)
+        self.window.attributes("-topmost", True)
+        self.window.configure(bg=COLORS["accent"], padx=2, pady=2)
+        inner = tk.Frame(self.window, bg="#0B0806", padx=16, pady=14)
+        inner.pack(fill="both", expand=True)
+        top = tk.Frame(inner, bg="#0B0806")
+        top.pack(fill="x")
+        tk.Label(top, text="ia", bg=COLORS["accent"], fg="#160B02", font=(FONT, 13, "bold"),
+                 padx=9, pady=2).pack(side="left")
+        self.entry = tk.Entry(top, bg="#0B0806", fg=COLORS["accent_light"], relief="flat",
+                              insertbackground=COLORS["accent"], font=(FONT, 16))
+        self.entry.pack(side="left", fill="x", expand=True, padx=12, ipady=6)
+        tk.Label(top, text="Échap pour fermer", bg="#0B0806", fg=COLORS["muted"],
+                 font=(FONT, 8)).pack(side="right")
+        self.answer = tk.Label(inner, text="Parle à ios-ia : « pourquoi mon ordi est lent ? », "
+                                           "« range mes téléchargements »…",
+                               bg="#0B0806", fg=COLORS["muted"], font=(FONT, 11), justify="left",
+                               wraplength=self.WIDTH - 60, anchor="w")
+        self.answer.pack(fill="x", pady=(12, 0))
+        self.entry.bind("<Return>", self._send)
+        self.window.bind("<Escape>", lambda e: self.close(standalone))
+        self.window.update_idletasks()
+        screen_w = self.window.winfo_screenwidth()
+        self.bottom = app.prefs.get("barre_position", "haut") == "bas"
+        self.window.geometry(f"{self.WIDTH}x150+{(screen_w - self.WIDTH) // 2}+{self._y(150)}")
+        self.entry.focus_force()
+        self.standalone = standalone
+        self._watch_len = len(app.history)
+        self._watch()
+
+    def _send(self, _event=None) -> None:
+        text = self.entry.get().strip()
+        if not text or self.app.pending:
+            return
+        self.entry.delete(0, "end")
+        self.answer.configure(text="L’IA prépare une réponse…", fg=COLORS["muted"])
+        self._watch_len = len(self.app.history) + 1  # le message « Toi » sera ajouté
+        self.app.ask(text)
+
+    def _watch(self) -> None:
+        """Affiche dans la barre la dernière réponse arrivée dans la conversation."""
+
+        try:
+            if len(self.app.history) > self._watch_len:
+                kind, _title, message = self.app.history[-1]
+                _fill, _border, color = bubble_colors(kind)
+                short = message if len(message) < 420 else message[:420] + "…"
+                self.answer.configure(text=short, fg=COLORS["text"] if kind != "error" else color)
+                self._watch_len = len(self.app.history)
+                self.window.update_idletasks()
+                height = self.window.winfo_reqheight()
+                x = (self.window.winfo_screenwidth() - self.WIDTH) // 2
+                self.window.geometry(f"{self.WIDTH}x{height}+{x}+{self._y(height)}")
+            self.window.after(120, self._watch)
+        except tk.TclError:
+            pass
+
+    def _y(self, height: int) -> int:
+        screen_h = self.window.winfo_screenheight()
+        margin = max(24, int(screen_h * 0.04))
+        return screen_h - height - margin - 40 if self.bottom else margin
+
+    def close(self, standalone: bool) -> None:
+        self.window.destroy()
+        if standalone:
+            self.app.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -539,6 +1262,10 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = build_parser()
     parser.prog = "ios-ia-gui"
+    parser.add_argument("--barre", action="store_true",
+                        help="ouvrir seulement la barre en haut du bureau")
+    parser.add_argument("--bureau", action="store_true",
+                        help="ouvrir ios-ia en bureau plein écran (barre, conversation, dock)")
     args = parser.parse_args(argv)
     if args.request:
         parser.error("ios-ia-gui ne prend pas de demande positionnelle.")
@@ -548,8 +1275,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Impossible d'ouvrir l'interface graphique : {exc}", file=sys.stderr)
         return 1
     try:
-        from pathlib import Path
-
         icon = Path(__file__).with_name("icones") / "ios-ia-256.png"
         root.iconphoto(True, tk.PhotoImage(file=str(icon)))
     except (tk.TclError, OSError):
@@ -561,7 +1286,14 @@ def main(argv: list[str] | None = None) -> int:
         root.destroy()
         print(f"Impossible d'utiliser le service système : {exc}", file=sys.stderr)
         return 1
-    IosIAGui(root, agent)
+    if args.bureau:
+        prefs = load_interface_prefs()
+        prefs["mode"] = "bureau"
+        save_interface_prefs(prefs)
+    app = IosIAGui(root, agent)
+    if args.barre:
+        root.withdraw()
+        CenterBar(app, standalone=True)
     root.mainloop()
     return 0
 

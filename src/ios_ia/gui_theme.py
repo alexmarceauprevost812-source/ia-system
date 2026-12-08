@@ -73,6 +73,20 @@ def brain_style(name: str | None) -> tuple[str, str]:
     return BRAIN_STYLES.get(name or "inconnu", BRAIN_STYLES["inconnu"])
 
 
+def _local_time(timestamp: str) -> str:
+    """Le journal est en temps universel ; l'interface affiche l'heure locale (HH:MM)."""
+
+    from datetime import datetime
+
+    try:
+        moment = datetime.fromisoformat(timestamp)
+    except (TypeError, ValueError):
+        return timestamp[11:16] if len(timestamp) >= 16 else "—"
+    if moment.tzinfo is not None:
+        moment = moment.astimezone()
+    return moment.strftime("%H:%M")
+
+
 def journal_rows(events: list[dict[str, Any]]) -> list[dict[str, str]]:
     """Prépare les événements récents, du plus récent au plus ancien."""
 
@@ -81,11 +95,12 @@ def journal_rows(events: list[dict[str, Any]]) -> list[dict[str, str]]:
         timestamp = str(event.get("timestamp", ""))
         arguments = event.get("arguments", {})
         detail = (
-            arguments.get("name") or arguments.get("path") or arguments.get("theme") or ""
+            arguments.get("name") or arguments.get("path") or arguments.get("theme")
+            or arguments.get("perso") or arguments.get("niveau") or ""
         )
         rows.append(
             {
-                "time": timestamp[11:19] if len(timestamp) >= 19 else "—",
+                "time": _local_time(timestamp),
                 "action": {
                     "open_application": "ouvrir",
                     "show_settings": "réglages",
@@ -107,3 +122,70 @@ def journal_rows(events: list[dict[str, Any]]) -> list[dict[str, str]]:
             }
         )
     return rows
+
+
+# --- Bureau LexOS : accueil, horloge et boutons rapides ------------------------
+
+JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+        "septembre", "octobre", "novembre", "décembre")
+
+
+def clock_text(now) -> str:
+    """Horloge façon LexOS : « 08 h 15 »."""
+
+    return f"{now.hour:02d} h {now.minute:02d}"
+
+
+def greeting(now, name: str = "") -> str:
+    """« Bon matin Alex · mardi 8 décembre »."""
+
+    if now.hour < 12:
+        salut = "Bon matin"
+    elif now.hour < 18:
+        salut = "Bon après-midi"
+    else:
+        salut = "Bonsoir"
+    who = f" {name}" if name else ""
+    return f"{salut}{who} · {JOURS[now.weekday()]} {now.day} {MOIS[now.month - 1]}"
+
+
+# Boutons rapides : chaque bouton envoie une action précise au service, sans
+# passer par l'IA (instantané, et ça marche même hors ligne). Le service applique
+# les mêmes permissions et confirmations qu'une demande écrite.
+QUICK_ACTIONS = (
+    ("Diagnostic", "system_status", {}),
+    ("Gros fichiers", "biggest_files", {}),
+    ("Ranger", "organize_downloads", {}),
+    ("Annuler rangement", "undo_organize", {}),
+    ("Capture", "lexos_capture", {}),
+)
+
+
+def typing_steps(text: str, max_seconds: float = 1.2, tick_ms: int = 16) -> list[int]:
+    """Longueurs successives pour l'effet « écriture fluide » (jamais plus de ~1,2 s)."""
+
+    if not text:
+        return [0]
+    ticks = max(1, int(max_seconds * 1000 / tick_ms))
+    chunk = max(2, -(-len(text) // ticks))
+    steps = list(range(chunk, len(text), chunk))
+    return steps + [len(text)]
+
+
+BUBBLE_STYLES = {
+    # fond de bulle, bordure, couleur du titre
+    "user": ("#24170B", "accent", "accent_light"),
+    "claude": ("#140E08", "accent", "accent"),
+    "ollama": ("#0A1418", "ollama", "ollama"),
+    "regles": ("#121212", "border", "muted"),
+    "hybride": ("#140E08", "accent_light", "accent_light"),
+    "system": ("#0E0D0C", "border", "muted"),
+    "error": ("#1A0A06", "danger", "danger"),
+    "inconnu": ("#140E08", "accent_light", "accent_light"),
+}
+
+
+def bubble_colors(kind: str) -> tuple[str, str, str]:
+    fill, border, title = BUBBLE_STYLES.get(kind, BUBBLE_STYLES["inconnu"])
+    return fill, COLORS.get(border, border), COLORS.get(title, title)

@@ -61,7 +61,10 @@ class GuiThemeTests(unittest.TestCase):
             },
         ]
         rows = journal_rows(events)
-        self.assertEqual(rows[0]["time"], "01:01:02")
+        from datetime import datetime, timezone
+
+        expected = datetime(2026, 12, 8, 1, 1, 2, tzinfo=timezone.utc).astimezone().strftime("%H:%M")
+        self.assertEqual(rows[0]["time"], expected)  # heure locale, pas UTC
         self.assertEqual(rows[0]["detail"], "firefox")
         self.assertNotIn("message", rows[0])
 

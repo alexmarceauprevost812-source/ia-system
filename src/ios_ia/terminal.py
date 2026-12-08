@@ -167,7 +167,11 @@ class TerminalIA:
         if request.name == "open_application":
             return f"ouvrir {request.arguments.get('name', 'inconnue')}"
         if request.name == "set_wallpaper":
-            target = request.arguments.get("name") or request.arguments.get("path", "?")
+            target = (
+                request.arguments.get("perso")
+                or request.arguments.get("name")
+                or request.arguments.get("path", "?")
+            )
             return f"changer ton fond d'écran pour {target}"
         if request.name == "organize_downloads":
             text = "ranger ton dossier Téléchargements"

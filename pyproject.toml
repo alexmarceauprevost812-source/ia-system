@@ -8,7 +8,7 @@ version = "0.4.0"
 description = "Prototype d'agent système open source avec IA locale par défaut"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["psutil>=5.9"]
+dependencies = ["psutil>=5.9", "Pillow>=10"]
 license = "MIT"
 authors = [
   {name = "Les contributeurs de ios-ia"}
