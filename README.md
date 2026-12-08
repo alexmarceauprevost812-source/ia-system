@@ -61,12 +61,33 @@ Sans Ollama, le moteur de secours reconnaît quelques commandes simples :
 ios-ia --provider regles "Liste les fichiers"
 ```
 
+## Cerveau hybride : Claude + IA locale
+
+ios-ia peut utiliser deux cerveaux :
+
+- **Claude** (gros cerveau, dans le cloud) via la commande officielle `claude -p` de Claude Code ;
+- **Ollama** (petit cerveau, 100 % local).
+
+Avec `--provider hybride`, ios-ia essaie Claude d’abord, puis Ollama, puis le moteur de règles hors ligne. Le système continue donc de fonctionner sans Internet ou quand le crédit Claude est épuisé.
+
+```bash
+# Une seule fois : installer Claude Code et se connecter avec son compte Claude
+claude
+# Ensuite
+ios-ia --provider hybride "Ouvre Firefox"
+```
+
+L’IA locale reste le choix par défaut : rien n’est envoyé au cloud sans que l’utilisateur choisisse `claude` ou `hybride`. Claude ne reçoit aucun outil : comme Ollama, il propose seulement une intention JSON que le courtier d’actions vérifie.
+
+**Abonnement et conditions d’utilisation.** Chaque personne utilise **son propre** compte Claude, connecté sur sa propre machine avec Claude Code. Avec un forfait Pro ou Max, l’usage de `claude -p` est compté dans le crédit mensuel Agent SDK du forfait. ios-ia ne lit, ne copie et ne partage aucun identifiant. Si la variable `ANTHROPIC_API_KEY` est définie, Claude Code utilise cette clé API (facturée à l’usage) au lieu de l’abonnement.
+
 ## Configuration
 
 | Option | Variable d’environnement | Valeur par défaut |
 | --- | --- | --- |
-| `--provider` | `IOS_IA_PROVIDER` | `ollama` |
+| `--provider` (`ollama`, `claude`, `hybride`, `regles`) | `IOS_IA_PROVIDER` | `ollama` |
 | `--model` | `IOS_IA_MODEL` | `llama3.2:3b` |
+| `--claude-model` | `IOS_IA_CLAUDE_MODEL` | `sonnet` |
 | `--ollama-url` | `IOS_IA_OLLAMA_URL` | `http://127.0.0.1:11434` |
 | `--execute` | — | `false` |
 
@@ -76,7 +97,7 @@ ios-ia --provider regles "Liste les fichiers"
 Interface noire et orange
           │
           ▼
- Orchestrateur IA ─────► Modèle local Ollama
+ Orchestrateur IA ─────► Claude (option) puis modèle local Ollama
           │
           ▼
  Courtier d’actions et permissions

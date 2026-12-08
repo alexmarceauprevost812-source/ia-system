@@ -9,7 +9,7 @@ import sys
 from . import __version__
 from .actions import ActionBroker
 from .agent import Agent
-from .planners import OllamaPlanner, RuleBasedPlanner
+from .planners import ClaudePlanner, HybridPlanner, OllamaPlanner, RuleBasedPlanner
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -20,9 +20,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("request", nargs="*", help="demande en langage naturel")
     parser.add_argument(
         "--provider",
-        choices=("ollama", "regles"),
+        choices=("ollama", "claude", "hybride", "regles"),
         default=os.getenv("IOS_IA_PROVIDER", "ollama"),
-        help="moteur d'intentions (défaut : ollama)",
+        help=(
+            "moteur d'intentions (défaut : ollama). 'hybride' essaie Claude, "
+            "puis Ollama, puis les règles hors ligne"
+        ),
     )
     parser.add_argument(
         "--model",
@@ -35,6 +38,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="adresse du serveur Ollama",
     )
     parser.add_argument(
+        "--claude-model",
+        default=os.getenv("IOS_IA_CLAUDE_MODEL", "sonnet"),
+        help="modèle Claude à utiliser via 'claude -p' (défaut : sonnet)",
+    )
+    parser.add_argument(
         "--execute",
         action="store_true",
         help="autoriser les ouvertures d'applications réelles",
@@ -43,14 +51,32 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def create_planner(args: argparse.Namespace):
+    ollama = OllamaPlanner(model=args.model, base_url=args.ollama_url)
+    claude = ClaudePlanner(model=args.claude_model)
+    if args.provider == "regles":
+        return RuleBasedPlanner()
+    if args.provider == "claude":
+        return claude
+    if args.provider == "hybride":
+        return HybridPlanner([claude, ollama])
+    return ollama
+
+
+def model_label(args: argparse.Namespace) -> str | None:
+    if args.provider == "ollama":
+        return args.model
+    if args.provider == "claude":
+        return args.claude_model
+    if args.provider == "hybride":
+        return f"{args.claude_model} (Claude) → {args.model} (Ollama)"
+    return None
+
+
 def create_agent(args: argparse.Namespace) -> Agent:
-    planner = (
-        RuleBasedPlanner()
-        if args.provider == "regles"
-        else OllamaPlanner(model=args.model, base_url=args.ollama_url)
-    )
+    planner = create_planner(args)
     broker = ActionBroker(
-        execute=args.execute, provider=args.provider, model=args.model
+        execute=args.execute, provider=args.provider, model=model_label(args)
     )
     return Agent(planner=planner, broker=broker)
 

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import unicodedata
+from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -114,6 +118,117 @@ class OllamaPlanner:
         if not isinstance(content, str):
             raise PlanningError("Le contenu renvoyé par Ollama est invalide.")
         return request_from_json(content)
+
+
+class ClaudePlanner:
+    """Utilise Claude (gros cerveau) au moyen de la commande officielle `claude -p`.
+
+    Passer par le Claude Code CLI officiel permet d'utiliser l'abonnement
+    Claude de la personne qui est connectée sur la machine : l'usage est alors
+    compté dans le crédit mensuel Agent SDK / `claude -p` du forfait. Aucun
+    identifiant n'est lu, copié ou stocké par ios-ia.
+
+    Attention : si la variable ANTHROPIC_API_KEY est définie, le CLI utilise
+    cette clé API (facturée à l'usage) au lieu de l'abonnement.
+    """
+
+    def __init__(
+        self,
+        model: str = "sonnet",
+        executable: str = "claude",
+        timeout: float = 120,
+        runner: Callable[..., subprocess.CompletedProcess] | None = None,
+    ) -> None:
+        self.model = model
+        self.executable = executable
+        self.timeout = timeout
+        self._runner = runner or subprocess.run
+
+    def available(self) -> bool:
+        return shutil.which(self.executable) is not None
+
+    def plan(self, text: str) -> ActionRequest:
+        executable = shutil.which(self.executable) or self.executable
+        command = [
+            executable,
+            "-p",
+            "--output-format",
+            "json",
+            "--model",
+            self.model,
+            "--system-prompt",
+            SYSTEM_PROMPT,
+            # Claude ne reçoit aucun outil : il propose seulement une intention.
+            "--tools",
+            "",
+        ]
+        try:
+            completed = self._runner(
+                command,
+                input=text,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout,
+                env=os.environ.copy(),
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise PlanningError(
+                "Claude Code n'est pas installé. Installe-le, puis connecte-toi "
+                "avec 'claude' une première fois."
+            ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise PlanningError("Claude n'a pas répondu à temps.") from exc
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout or "").strip()[:200]
+            raise PlanningError(
+                "Claude a refusé la requête (connexion, forfait ou crédit épuisé ?)"
+                + (f" : {detail}" if detail else ".")
+            )
+        try:
+            envelope = json.loads(completed.stdout)
+        except json.JSONDecodeError as exc:
+            raise PlanningError("Claude a renvoyé une réponse inattendue.") from exc
+        if not isinstance(envelope, dict):
+            raise PlanningError("Claude a renvoyé une réponse inattendue.")
+        if envelope.get("is_error"):
+            raise PlanningError(
+                f"Claude a signalé une erreur : {str(envelope.get('result', ''))[:200]}"
+            )
+        content = envelope.get("result")
+        if not isinstance(content, str):
+            raise PlanningError("Le contenu renvoyé par Claude est invalide.")
+        return request_from_json(content)
+
+
+class HybridPlanner:
+    """Essaie plusieurs cerveaux dans l'ordre : Claude, puis Ollama.
+
+    Si tous échouent, l'agent passe au moteur de règles hors ligne.
+    """
+
+    def __init__(self, planners: Sequence) -> None:
+        if not planners:
+            raise ValueError("HybridPlanner a besoin d'au moins un planificateur.")
+        self.planners = list(planners)
+        self.last_used: str | None = None
+
+    def plan(self, text: str) -> ActionRequest:
+        errors: list[str] = []
+        for planner in self.planners:
+            name = type(planner).__name__.removesuffix("Planner").lower()
+            available = getattr(planner, "available", None)
+            if callable(available) and not available():
+                errors.append(f"{name} : non installé")
+                continue
+            try:
+                request = planner.plan(text)
+            except PlanningError as exc:
+                errors.append(f"{name} : {exc}")
+                continue
+            self.last_used = name
+            return request
+        raise PlanningError("Aucun cerveau IA disponible. " + " | ".join(errors))
 
 
 class RuleBasedPlanner:

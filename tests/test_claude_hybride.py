@@ -1,0 +1,88 @@
+import json
+import subprocess
+import unittest
+
+from ios_ia.models import ActionRequest
+from ios_ia.planners import ClaudePlanner, HybridPlanner, PlanningError
+
+
+def fake_runner(stdout="", returncode=0, stderr=""):
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+    run.calls = calls
+    return run
+
+
+def envelope(result, is_error=False):
+    return json.dumps({"type": "result", "is_error": is_error, "result": result})
+
+
+class FixedPlanner:
+    def __init__(self, request=None, error=None, installed=True):
+        self.request, self.error, self.installed = request, error, installed
+
+    def available(self):
+        return self.installed
+
+    def plan(self, text):
+        if self.error:
+            raise PlanningError(self.error)
+        return self.request
+
+
+class ClaudePlannerTests(unittest.TestCase):
+    def test_parses_claude_json_envelope(self):
+        runner = fake_runner(envelope('{"action":"list_files","arguments":{"path":"."}}'))
+        request = ClaudePlanner(runner=runner).plan("Liste les fichiers")
+        self.assertEqual(request, ActionRequest("list_files", {"path": "."}))
+
+    def test_sends_request_on_stdin_without_tools(self):
+        runner = fake_runner(envelope('{"action":"respond","arguments":{"message":"Salut"}}'))
+        ClaudePlanner(model="sonnet", runner=runner).plan("Bonjour")
+        command, kwargs = runner.calls[0]
+        self.assertEqual(kwargs["input"], "Bonjour")
+        self.assertIn("-p", command)
+        self.assertEqual(command[command.index("--tools") + 1], "")
+        self.assertEqual(command[command.index("--model") + 1], "sonnet")
+
+    def test_nonzero_exit_raises_planning_error(self):
+        runner = fake_runner(returncode=1, stderr="Not logged in")
+        with self.assertRaises(PlanningError):
+            ClaudePlanner(runner=runner).plan("Bonjour")
+
+    def test_is_error_raises_planning_error(self):
+        runner = fake_runner(envelope("Credit balance is too low", is_error=True))
+        with self.assertRaises(PlanningError):
+            ClaudePlanner(runner=runner).plan("Bonjour")
+
+    def test_invalid_output_raises_planning_error(self):
+        with self.assertRaises(PlanningError):
+            ClaudePlanner(runner=fake_runner("pas du json")).plan("Bonjour")
+
+
+class HybridPlannerTests(unittest.TestCase):
+    def test_uses_first_brain_that_works(self):
+        hello = ActionRequest("respond", {"message": "Salut"})
+        hybrid = HybridPlanner(
+            [FixedPlanner(error="crédit épuisé"), FixedPlanner(request=hello)]
+        )
+        self.assertEqual(hybrid.plan("Bonjour"), hello)
+        self.assertEqual(hybrid.last_used, "fixed")
+
+    def test_skips_brain_that_is_not_installed(self):
+        hello = ActionRequest("respond", {"message": "Salut"})
+        first = FixedPlanner(request=ActionRequest("show_settings"), installed=False)
+        self.assertEqual(HybridPlanner([first, FixedPlanner(request=hello)]).plan("x"), hello)
+
+    def test_all_brains_failing_raises(self):
+        hybrid = HybridPlanner([FixedPlanner(error="a"), FixedPlanner(error="b")])
+        with self.assertRaises(PlanningError):
+            hybrid.plan("Bonjour")
+
+
+if __name__ == "__main__":
+    unittest.main()

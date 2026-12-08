@@ -26,7 +26,7 @@ class ActionBroker:
         root: Path | str | None = None,
         execute: bool = False,
         provider: str = "ollama",
-        model: str = "llama3.2:3b",
+        model: str | None = "llama3.2:3b",
     ) -> None:
         self.root = Path(root or Path.cwd()).resolve()
         self.execute = execute
@@ -130,7 +130,7 @@ class ActionBroker:
             return ActionResult(False, "Cette action n'accepte aucun argument.")
         data = {
             "provider": self.provider,
-            "model": self.model if self.provider == "ollama" else None,
+            "model": self.model if self.provider != "regles" else None,
             "execute": self.execute,
             "root": str(self.root),
         }

@@ -24,6 +24,10 @@ flowchart TD
 
 Le planificateur envoie la demande et le contrat d’actions au modèle local. Il attend uniquement un objet JSON et refuse les réponses mal formées. Aucune sortie du modèle n’est exécutée comme du code.
 
+### Planificateur Claude et mode hybride
+
+`ClaudePlanner` appelle la commande officielle `claude -p` avec le même contrat d’actions, sans aucun outil. `HybridPlanner` essaie plusieurs planificateurs dans l’ordre (Claude, puis Ollama) et passe au suivant si l’un est absent ou échoue. Si tous échouent, l’agent utilise le moteur de secours.
+
 ### Moteur de secours
 
 Un interpréteur limité reconnaît quelques demandes simples lorsque le modèle n’est pas disponible. Il ne remplace pas l’IA et ne prétend pas comprendre une conversation générale.
