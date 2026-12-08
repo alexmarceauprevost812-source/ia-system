@@ -13,6 +13,11 @@ Les références fournies par le fondateur utilisent une esthétique sombre, ora
 | Accent lumineux | `#FFB25B` |
 | Texte principal | `#F5F2EE` |
 | Texte secondaire | `#A8A099` |
+| Ollama | `#87CEFA` |
+
+## Fonds temporaires de la version 0.4
+
+En attendant les images définitives, l’interface graphique utilise uniquement des fonds unis : noir `#050505`, anthracite `#151719` et brun orange `#1B1009`. Ils sont interchangeables depuis le bouton **Fond**.
 
 ## Principes
 

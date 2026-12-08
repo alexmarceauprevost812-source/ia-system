@@ -33,11 +33,13 @@ Cette feuille de route décrit des jalons techniques, pas des dates promises.
 
 ## 0.4 — Interface de démonstration
 
-- [ ] Fenêtre principale noire et orange.
-- [ ] Conversation IA locale en temps réel.
-- [ ] Affichage des actions proposées avant autorisation.
+- [x] Fenêtre principale noire et orange.
+- [x] Conversation IA dans la fenêtre, sans blocage de l’interface.
+- [x] Indicateur du cerveau actif : Claude orange, Ollama bleu ciel.
+- [x] Affichage des actions proposées avant autorisation.
+- [x] Fonds unis temporaires en attendant les images.
 - [ ] Centre de notifications et réglages de confidentialité.
-- [ ] Journal consultable des actions.
+- [x] Journal consultable des actions.
 
 ## 0.5 — Sécurité avancée
 

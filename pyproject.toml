@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ios-ia"
-version = "0.3.0"
+version = "0.4.0"
 description = "Prototype d'agent système open source avec IA locale par défaut"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -26,6 +26,7 @@ classifiers = [
 
 [project.scripts]
 ios-ia = "ios_ia.cli:main"
+ios-ia-gui = "ios_ia.gui:main"
 ios-ia-service = "ios_ia.service_cli:main"
 
 [tool.setuptools.packages.find]

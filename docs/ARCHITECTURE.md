@@ -22,7 +22,9 @@ flowchart TD
 
 ## Composants actuels
 
-### Terminal interactif
+### Interface graphique et terminal
+
+La fenêtre Tkinter et le terminal partagent le même agent et le même service. L’interface graphique exécute les demandes IA dans un fil d’arrière-plan et revient au fil principal pour les confirmations et les mises à jour visuelles. Claude est affiché en orange et Ollama en bleu ciel. Les fonds unis sont provisoires.
 
 Le terminal guide l’utilisateur, conserve le contexte de la session et affiche les erreurs du modèle. Les commandes commençant par `/` sont locales et ne sont jamais envoyées à l’IA. En mode réel, une confirmation humaine précède chaque action avec effet de bord.
 
