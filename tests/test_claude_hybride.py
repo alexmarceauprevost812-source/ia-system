@@ -107,3 +107,33 @@ class HybridPlannerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClaudeHorsDuPathTests(unittest.TestCase):
+    def test_finds_claude_in_local_bin_without_path(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from ios_ia.planners import ClaudePlanner
+
+        with tempfile.TemporaryDirectory() as tmp:
+            claude = Path(tmp) / ".local" / "bin" / "claude"
+            claude.parent.mkdir(parents=True)
+            claude.write_text("#!/bin/sh\n")
+            claude.chmod(0o755)
+            seen = {}
+
+            def runner(command, **kwargs):
+                seen["cmd"], seen["path"] = command[0], kwargs["env"]["PATH"]
+                raise FileNotFoundError
+
+            with mock.patch.dict(os.environ, {"PATH": "/usr/bin", "HOME": tmp}), \
+                 mock.patch("ios_ia.planners.Path.home", lambda: Path(tmp)):
+                planner = ClaudePlanner(runner=runner)
+                self.assertTrue(planner.available())
+                with self.assertRaises(Exception):
+                    planner.plan("salut")
+            self.assertEqual(seen["cmd"], str(claude))
+            self.assertTrue(seen["path"].startswith(str(claude.parent)))

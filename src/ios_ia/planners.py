@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -213,11 +214,37 @@ class ClaudePlanner:
         lines.append(f"Nouvelle demande : {text}")
         return "\n".join(lines)
 
+    def _find(self) -> str | None:
+        """Trouve Claude Code même quand ios-ia est lancé par le bureau.
+
+        Une session graphique (le bureau LexOS, le démarrage automatique) n'a
+        souvent PAS ~/.local/bin ni le dossier de Node dans son PATH : `which`
+        ne trouvait rien et ios-ia disait « Claude n'est pas installé »."""
+
+        found = shutil.which(self.executable)
+        if found or os.path.isabs(self.executable):
+            return found or (self.executable if os.access(self.executable, os.X_OK) else None)
+        home = Path.home()
+        candidates = [home / ".local" / "bin" / self.executable,
+                      home / ".claude" / "local" / self.executable,
+                      home / ".npm-global" / "bin" / self.executable,
+                      Path("/usr/local/bin") / self.executable]
+        candidates += sorted((home / ".nvm" / "versions" / "node").glob(f"*/bin/{self.executable}"), reverse=True)
+        for candidate in candidates:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        return None
+
     def available(self) -> bool:
-        return shutil.which(self.executable) is not None
+        return self._find() is not None
 
     def plan(self, text: str) -> ActionRequest:
-        executable = shutil.which(self.executable) or self.executable
+        executable = self._find() or self.executable
+        env = os.environ.copy()
+        folder = os.path.dirname(executable)
+        if folder and folder not in env.get("PATH", "").split(os.pathsep):
+            # Claude Code est un programme Node : Node est souvent rangé à côté.
+            env["PATH"] = folder + os.pathsep + env.get("PATH", "")
         command = [
             executable,
             "-p",
@@ -238,7 +265,7 @@ class ClaudePlanner:
                 capture_output=True,
                 text=True,
                 timeout=self.timeout,
-                env=os.environ.copy(),
+                env=env,
                 check=False,
             )
         except FileNotFoundError as exc:

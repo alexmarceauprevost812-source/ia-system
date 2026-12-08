@@ -1791,6 +1791,7 @@ class IaIsland:
 
     SMALL = (196, 40)
     WIDE = 760
+    TITLE = "ios-ia-ilot"
     TOP = 10
     BG = "#0B0806"
     ANIM_MS = 240
@@ -1799,8 +1800,20 @@ class IaIsland:
     def __init__(self, app: IosIAGui, standalone: bool = False) -> None:
         self.app, self.standalone = app, standalone
         self.window = tk.Toplevel(app.root)
-        self.window.overrideredirect(True)      # hors du gestionnaire : visible sur TOUS les bureaux
-        self.window.attributes("-topmost", True)
+        self.window.title(self.TITLE)
+        # ALEX (8 déc.) : l'îlot reste DANS le bureau — sous les fenêtres des applis,
+        # pas par-dessus. Sous Linux : fenêtre sans cadre (« splash ») que le
+        # gestionnaire de fenêtres range dans la couche du bureau (BELOW), sur tous
+        # les bureaux 1 à 4 (STICKY), hors de la barre des tâches.
+        self.in_desktop = os.name != "nt"
+        if self.in_desktop:
+            try:
+                self.window.attributes("-type", "splash")
+            except tk.TclError:
+                self.window.overrideredirect(True)
+            self.window.after(400, self._send_to_desktop_layer)
+        else:
+            self.window.overrideredirect(True)
         self.window.configure(bg=self.BG)
         try:
             self.window.attributes("-transparentcolor", "#010101")   # Windows : coins vraiment ronds
@@ -1828,6 +1841,49 @@ class IaIsland:
         self.draw()
         self._breathe()
         self._watch()
+
+    # --- Couche du bureau --------------------------------------------------------------
+
+    _XLIB_BELOW = (
+        "import sys\n"
+        "from Xlib import display, X\n"
+        "from Xlib.protocol import event\n"
+        "d = display.Display(); r = d.screen().root; a = d.intern_atom\n"
+        "ids = r.get_full_property(a('_NET_CLIENT_LIST'), X.AnyPropertyType)\n"
+        "for w in (ids.value if ids else []):\n"
+        "    win = d.create_resource_object('window', w)\n"
+        "    try:\n"
+        "        nom = win.get_wm_name()\n"
+        "    except Exception:\n"
+        "        continue\n"
+        "    if nom != sys.argv[1]:\n"
+        "        continue\n"
+        "    for etat in ('_NET_WM_STATE_BELOW', '_NET_WM_STATE_STICKY', '_NET_WM_STATE_SKIP_TASKBAR',"
+        " '_NET_WM_STATE_SKIP_PAGER'):\n"
+        "        ev = event.ClientMessage(window=win, client_type=a('_NET_WM_STATE'),"
+        " data=(32, [1, a(etat), 0, 1, 0]))\n"
+        "        r.send_event(ev, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)\n"
+        "    win.change_property(a('_NET_WM_DESKTOP'), a('CARDINAL'), 32, [0xFFFFFFFF])\n"
+        "d.flush()\n"
+    )
+
+    def _send_to_desktop_layer(self) -> None:
+        """Sous les fenêtres des applis, sur tous les bureaux (wmctrl, ou python3-xlib)."""
+        import shutil as _shutil
+        import subprocess as _subprocess
+
+        try:
+            if _shutil.which("wmctrl"):
+                for args in (["-b", "add,below,sticky"], ["-b", "add,skip_taskbar,skip_pager"],
+                             ["-t", "-1"]):        # -t -1 : sur tous les bureaux (1 à 4)
+                    _subprocess.run(["wmctrl", "-r", self.TITLE, *args],
+                                    capture_output=True, timeout=3, check=False)
+            elif Path("/usr/bin/python3").exists():
+                _subprocess.run(["/usr/bin/python3", "-c", self._XLIB_BELOW, self.TITLE],
+                                capture_output=True, timeout=5, check=False)
+        except (OSError, _subprocess.SubprocessError):
+            pass
+        self.window.lift()      # au-dessus du fond du bureau, toujours sous les applis
 
     # --- Géométrie et animation ---------------------------------------------------
 
@@ -1895,7 +1951,7 @@ class IaIsland:
             self.pulse += 1
             if not self._job:
                 self.draw()
-            if not self.expanded:
+            if not self.expanded and not self.in_desktop:
                 self.window.attributes("-topmost", True)
                 self.window.lift()
             self.window.after(450, self._breathe)
