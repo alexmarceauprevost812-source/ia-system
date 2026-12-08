@@ -1858,7 +1858,10 @@ class IaIsland:
                 self.window.overrideredirect(True)
             self.window.after(400, self._send_to_desktop_layer)
         else:
+            # Windows : sans cadre et hors de la barre des tâches, mais PAS toujours
+            # au-dessus — comme dans LexOS, l'îlot vit sur le bureau, sous les fenêtres.
             self.window.overrideredirect(True)
+            self.window.after(300, self.window.lift)
         self.window.configure(bg=self.BG)
         try:
             self.window.attributes("-transparentcolor", "#010101")   # Windows : coins vraiment ronds
@@ -2004,9 +2007,6 @@ class IaIsland:
             self.pulse += 1
             if not self._job:
                 self.draw()
-            if not self.expanded and not self.in_desktop:
-                self.window.attributes("-topmost", True)
-                self.window.lift()
             self.window.after(450, self._breathe)
         except tk.TclError:
             pass

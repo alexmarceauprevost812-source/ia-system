@@ -37,6 +37,23 @@ Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose 
 - Commandes simples hors ligne comme solution de secours.
 - Tests automatisés sans dépendance externe.
 
+## Installer sur Windows en une commande
+
+Pas besoin de changer de système : ios-ia s'ajoute à ton Windows. Ouvre
+**PowerShell** et colle :
+
+```powershell
+irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ios-ia/main/install.ps1 | iex
+```
+
+Ça installe ios-ia dans ton compte (`%LOCALAPPDATA%\ios-ia`, sans droits
+d'administrateur), l'ajoute au menu Démarrer, met **l'îlot** (la pastille ios-ia
+en haut au centre) au démarrage de Windows et ajoute la commande `ios-ia`.
+Python 3.11+ est nécessaire : s'il manque, l'installateur propose de l'installer
+avec `winget`. Relancer la commande (ou `ios-ia-maj`) met à jour ;
+`ios-ia-maj -Desinstaller` enlève tout. Lis le script avant de le lancer :
+[install.ps1](install.ps1).
+
 ## Télécharger pour Windows (sans Python)
 
 GitHub fabrique automatiquement trois programmes Windows à chaque mise à jour de `main` :
