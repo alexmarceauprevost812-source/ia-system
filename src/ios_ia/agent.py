@@ -61,7 +61,7 @@ class Agent:
             if not callable(look):
                 return ActionResult(False, "La vue demande le cerveau Claude.")
             answer = look(image, result.data.get("question", ""))
-            return ActionResult(True, "👁️ " + answer, {"vue": True})
+            return ActionResult(True, "👁️ " + vue.plain(answer), {"vue": True})
         except PlanningError as exc:
             return ActionResult(False, f"Claude n'a pas pu regarder l'écran : {exc}")
         finally:

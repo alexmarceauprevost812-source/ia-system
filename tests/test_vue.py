@@ -90,6 +90,9 @@ class VueTests(unittest.TestCase):
         self.assertEqual(list(vue._folder().glob("*.png")), [])
         self.assertTrue(agent.untrusted)
 
+    def test_plain_text(self):
+        self.assertEqual(vue.plain("- **À gauche**, tape `oui`\n## Titre"), "• À gauche, tape oui\nTitre")
+
     def test_prompt(self):
         self.assertIn("look_screen", CLAUDE_PROMPT)
         self.assertNotIn("look_screen", SYSTEM_PROMPT)
