@@ -157,3 +157,22 @@ class VoieRapideTests(unittest.TestCase):
         # Une vraie question part toujours au cerveau.
         self.assertEqual(hybride.plan("raconte-moi une blague sur les camionneurs").name, "respond")
         self.assertEqual(Lent.appels, 1)
+
+
+class ArreterTests(unittest.TestCase):
+    def test_stopped_after_thinking_does_nothing(self):
+        from ios_ia.agent import Agent
+
+        class Planner:
+            def plan(self, text):
+                return ActionRequest("set_theme", {"theme": "rouge"})
+
+        class Service:
+            appels = []
+
+            def dispatch(self, request, **kwargs):
+                Service.appels.append(request)
+
+        result = Agent(Planner(), Service()).handle("mode rouge", should_continue=lambda: False)
+        self.assertTrue(result.data.get("cancelled"))
+        self.assertEqual(Service.appels, [])

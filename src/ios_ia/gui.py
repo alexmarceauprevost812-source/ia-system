@@ -1085,6 +1085,9 @@ class IosIAGui:
         return "break"
 
     def send_current(self) -> None:
+        if self.pending:
+            self.cancel_work()
+            return
         if isinstance(self.input, tk.Text):
             text = self.input.get("1.0", "end-1c").strip()
         else:
@@ -1123,25 +1126,66 @@ class IosIAGui:
         request = ActionRequest(action, dict(arguments))
         threading.Thread(target=self._action_worker, args=(request,), daemon=True).start()
 
+    SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
     def _start(self, status: str) -> None:
+        import time as _time
+
         self.pending = True
-        self.send_button.configure(text="…")
-        self.status_label.configure(text=status)
+        self.work_token = getattr(self, "work_token", 0) + 1
+        self.work_started = _time.monotonic()
+        self.work_status = status
+        self.send_button.configure(text="Arrêter")
+        self._animate_work(self.work_token, 0)
+
+    def _animate_work(self, token: int, frame: int) -> None:
+        """ios-ia travaille : un petit moulin, le cerveau et les secondes qui passent."""
+        import time as _time
+
+        if self.closed or not self.pending or token != self.work_token:
+            return
+        seconds = int(_time.monotonic() - self.work_started)
+        brain = {"claude": "Claude", "ollama": "IA locale", "regles": "règles"}.get(
+            brain_from_agent(self.agent), "IA")
+        text = f"{self.SPINNER[frame % len(self.SPINNER)]}  ios-ia réfléchit · {brain} · {seconds} s"
+        if seconds >= 8:
+            text += "   ·   « Arrêter » pour annuler (rien ne sera fait)"
+        try:
+            self.status_label.configure(text=text)
+        except (tk.TclError, AttributeError):
+            pass
+        self.root.after(120, self._animate_work, token, frame + 1)
+
+    def cancel_work(self) -> None:
+        """Sécurité : arrêter une réponse trop longue. L'action annulée n'est JAMAIS faite."""
+        if not self.pending:
+            return
+        self.work_token += 1
+        self.pending = False
+        self.send_button.configure(text="Envoyer")
+        self._show_mode()
+        self.append_message("system", "Arrêté : rien n'a été fait.")
+
+    def _still_wanted(self, token: int):
+        return lambda: token == self.work_token and self.pending
 
     def _worker(self, text: str) -> None:
+        token = self.work_token
         try:
-            result = self.agent.handle(text, confirm=self._confirm_from_worker)
+            result = self.agent.handle(text, confirm=self._confirm_from_worker,
+                                       should_continue=self._still_wanted(token))
         except Exception as exc:  # noqa: BLE001 - l'interface reste utilisable
             result = ActionResult(False, f"Erreur inattendue : {exc}")
-        self.ui_queue.put(("result", result, None))
+        self.ui_queue.put(("result", result, None, token))
 
     def _action_worker(self, request: ActionRequest) -> None:
+        token = self.work_token
         try:
             result = self.agent.service.dispatch(request, confirm=self._confirm_from_worker,
                                                  brain="bouton")
         except Exception as exc:  # noqa: BLE001
             result = ActionResult(False, f"Erreur inattendue : {exc}")
-        self.ui_queue.put(("result", result, request))
+        self.ui_queue.put(("result", result, request, token))
 
     def _process_ui_queue(self) -> None:
         while True:
@@ -1150,6 +1194,8 @@ class IosIAGui:
             except queue.Empty:
                 break
             if item[0] == "result":
+                if len(item) > 3 and item[3] != getattr(self, "work_token", 0):
+                    continue            # réponse d'un travail arrêté : on l'ignore
                 self._finish(item[1], item[2])
             elif item[0] == "remote_question":
                 if getattr(self, "island", None) is not None:
@@ -1884,6 +1930,7 @@ class IaIsland:
         self.pulse = 0
         self._job = None
         self.pending_alert: dict | None = None
+        self.sweep = 0
         self._watch_len = len(app.history)
         self.screen_w = self.window.winfo_screenwidth()
         self._apply_geometry()
@@ -1972,16 +2019,32 @@ class IaIsland:
         round_rect(c, 1, 1, w - 2, h - 2, min(20, h // 2), fill=self.BG, outline=glow, width=2)
         c.create_oval(14, 11, 32, 29, fill=COLORS["accent"], outline="")
         c.create_text(23, 20, text="ia", fill="#160B02", font=(FONT, 8, "bold"))
-        label = "ios-ia" + ("  ···"[: 3 + self.pulse % 3] if self.app.pending else "")
+        label = "ios-ia"
+        if self.app.pending:
+            import time as _time
+            seconds = int(_time.monotonic() - getattr(self.app, "work_started", _time.monotonic()))
+            label = f"ios-ia réfléchit · {seconds} s" if self.expanded or w > 240 else "ios-ia"
+            # Un trait de lumière qui fait le tour du bas de la pastille : ios-ia travaille.
+            span = max(40, w // 4)
+            pos = (self.sweep * 9) % (w + span) - span
+            for k, color in enumerate(("#4A2200", "#A04A00", "#FF7A00", "#FFD2A0", "#FF7A00", "#A04A00")):
+                x0 = pos + k * span // 6
+                c.create_line(max(14, x0), h - 3, min(w - 14, x0 + span // 6), h - 3, fill=color, width=3,
+                              capstyle="round")
         c.create_text(42, 20, text=label, anchor="w", fill=COLORS["accent_light"], font=(FONT, 11, "bold"))
         if not self.expanded:
             c.create_text(w - 16, 20, text="!" if self.pending_alert else "✦", anchor="e", fill=glow,
                           font=("DejaVu Sans", 12, "bold"))
             c.itemconfigure("entry", state="hidden")
             return
-        if self.title_text:
+        if self.title_text and not self.app.pending:
             c.create_text(118, 20, text=self.title_text, anchor="w", fill=COLORS["muted"], font=(FONT, 10))
-        c.create_text(w - 16, 20, text="Échap ✕", anchor="e", fill=COLORS["muted"], font=(FONT, 8))
+        if self.app.pending:
+            c.create_text(w - 16, 20, text="■ Arrêter", anchor="e", fill=COLORS["accent"],
+                          font=(FONT, 9, "bold"), tags="stop")
+            c.tag_bind("stop", "<Button-1>", lambda e: self.app.cancel_work())
+        else:
+            c.create_text(w - 16, 20, text="Échap ✕", anchor="e", fill=COLORS["muted"], font=(FONT, 8))
         if h >= 96:
             round_rect(c, 14, 42, w - 14, 84, 14, fill="#140D07", outline=COLORS["border"], width=1)
             if not c.find_withtag("entry"):
@@ -2002,9 +2065,16 @@ class IaIsland:
             c.tag_bind("open-full", "<Button-1>", lambda e: self._open_full())
 
     def _breathe(self) -> None:
-        """La pastille « respire » doucement : on voit qu'ios-ia est là."""
+        """La pastille « respire » doucement : on voit qu'ios-ia est là.
+        Pendant qu'ios-ia travaille, le trait de lumière tourne vite (60 ms)."""
         try:
             self.pulse += 1
+            if self.app.pending:
+                self.sweep += 1
+                if not self._job:
+                    self.draw()
+                self.window.after(60, self._breathe)
+                return
             if not self._job:
                 self.draw()
             self.window.after(450, self._breathe)
@@ -2014,6 +2084,8 @@ class IaIsland:
     # --- Ouverture, écriture, réponse -------------------------------------------------
 
     def _click(self, event) -> None:
+        if self.app.pending and self.expanded and event.y <= 40 and event.x > self.size[0] - 110:
+            return              # « ■ Arrêter » s'en occupe
         if event.y <= 40 and (not self.expanded or event.x < 110 or event.x > self.size[0] - 80):
             self.collapse() if self.expanded else self.expand()
 

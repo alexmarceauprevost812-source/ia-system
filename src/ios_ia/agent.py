@@ -40,13 +40,24 @@ class Agent:
             "RuleBasedPlanner": "regles",
         }.get(type(self.planner).__name__, "inconnu")
 
-    def handle(self, text: str, confirm=None) -> ActionResult:
+    @staticmethod
+    def _stopped() -> ActionResult:
+        return ActionResult(True, "Arrêté : rien n'a été fait.", {"cancelled": True})
+
+    def handle(self, text: str, confirm=None, should_continue=None) -> ActionResult:
+        """should_continue : vérifié APRÈS la réflexion de l'IA et AVANT toute action.
+        Si la personne a cliqué « Arrêter » entre les deux, rien n'est fait."""
+        go_on = should_continue or (lambda: True)
         try:
             request = self.planner.plan(text)
+            if not go_on():
+                return self._stopped()
             return self.service.dispatch(
                 request, confirm=confirm, brain=self._brain_name()
             )
         except PlanningError as exc:
+            if not go_on():
+                return self._stopped()
             result = self.service.dispatch(
                 self.fallback.plan(text), confirm=confirm, brain="regles"
             )
