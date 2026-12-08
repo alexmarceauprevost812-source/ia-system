@@ -21,6 +21,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from . import liens
 from . import agenda, espace, gui_docks, instance, lanceur, pouvoirs
 from .agent import Agent
 from .apparence import (
@@ -164,6 +165,14 @@ class RoundButton:
     def grid(self, **options):
         self.canvas.grid(**options)
         return self
+
+
+def _open_link(path) -> None:
+    """Clic sur un chemin : on l'ouvre (un programme n'est jamais lancé, seul son dossier s'ouvre)."""
+    problem = liens.open_link(path)
+    if problem:
+        from tkinter import messagebox
+        messagebox.showwarning("ios-ia", problem)
 
 
 def _edit_menu(widget, readonly: bool = False) -> None:
@@ -346,7 +355,15 @@ class Bubble:
 
     def set_text(self, text: str) -> None:
         self.body = text
+        self._paths = None
         self.redraw()
+
+    def _links(self):
+        """Cherchés une seule fois par texte (pas à chaque redessin)."""
+        if getattr(self, "_paths", None) is None or getattr(self, "_paths_for", None) != self.body:
+            self._paths = liens.find_paths(self.body) if len(self.body) < 6000 else []
+            self._paths_for = self.body
+        return self._paths
 
     def set_wrap(self, wrap: int) -> None:
         self.wrap = wrap
@@ -361,8 +378,18 @@ class Bubble:
         body = c.create_text(self.PAD_X, tb[3] + 4, text=self.body or " ", anchor="nw",
                              fill=self.text_color, font=(FONT, 11), width=self.wrap)
         bb = c.bbox(body)
-        width = max(tb[2], bb[2]) + self.PAD_X
-        height = bb[3] + self.PAD_Y
+        right, bottom = bb[2], bb[3]
+        # Les fichiers et dossiers cités deviennent des liens : un clic les ouvre.
+        for path in self._links():
+            link = c.create_text(self.PAD_X, bottom + 6, text=liens.label(path) + "  ↗", anchor="nw",
+                                 fill=COLORS["accent"], font=(FONT, 10, "underline"))
+            c.tag_bind(link, "<Button-1>", lambda _e, p=path: _open_link(p))
+            c.tag_bind(link, "<Enter>", lambda _e: c.configure(cursor="hand2"))
+            c.tag_bind(link, "<Leave>", lambda _e: c.configure(cursor=""))
+            lb = c.bbox(link)
+            right, bottom = max(right, lb[2]), lb[3]
+        width = max(tb[2], right) + self.PAD_X
+        height = bottom + self.PAD_Y
         shape = round_rect(c, 1, 1, width - 1, height - 1, self.RADIUS, fill=self.fill,
                            outline=self.border, width=1.5)
         c.tag_lower(shape)
@@ -2346,8 +2373,17 @@ class IaIsland:
                     c.create_rectangle(left, y0, right, y0 + 8, fill="", outline=COLORS["border"])
         elif self.answer_text and h > 110:
             fill, border, color = bubble_colors(self.answer_kind)
-            c.create_text(22, 100, text=self.answer_text, anchor="nw", width=w - 44,
-                          fill=COLORS["text"] if self.answer_kind != "error" else color, font=(FONT, 11))
+            answer = c.create_text(22, 100, text=self.answer_text, anchor="nw", width=w - 44,
+                                   fill=COLORS["text"] if self.answer_kind != "error" else color, font=(FONT, 11))
+            # Fichiers et dossiers cités : cliquables, comme un lien web.
+            y = c.bbox(answer)[3] + 6
+            for path in self._answer_links():
+                if y > h - 34:
+                    break
+                link = c.create_text(22, y, text=liens.label(path) + "  ↗", anchor="nw", fill=COLORS["accent"],
+                                     font=(FONT, 10, "underline"))
+                self._hotspot(link, lambda p=path: _open_link(p))
+                y = c.bbox(link)[3] + 4
             if self.pending_alert and self.answer_text == self.pending_alert["message"]:
                 action = c.create_text(22, h - 12, text=f"→ {self.pending_alert['label']}", anchor="w",
                                        fill=COLORS["accent"], font=(FONT, 10, "bold underline"))
@@ -2461,13 +2497,23 @@ class IaIsland:
         self._grow_for_answer()
         self.app.ask(text)
 
+    def _answer_links(self):
+        full = getattr(self, "_full_answer", "")
+        if getattr(self, "_links_for", None) != full:
+            self._links_for = full
+            self._links_cache = liens.find_paths(full) if full else []
+        # Pendant que la réponse « s'écrit », les liens attendent la fin.
+        return self._links_cache if self.answer_text == full else []
+
     def _grow_for_answer(self) -> None:
         self.canvas.update_idletasks()
         probe = self.canvas.create_text(0, -2000, text=self.answer_text, anchor="nw", width=self.WIDE - 44,
                                         font=(FONT, 11))
         x1, y1, x2, y2 = self.canvas.bbox(probe)
         self.canvas.delete(probe)
-        height = min(int(self.window.winfo_screenheight() * 0.6), 100 + (y2 - y1) + 36)
+        self._full_answer = self.answer_text
+        extra = 24 * len(self._answer_links())
+        height = min(int(self.window.winfo_screenheight() * 0.6), 100 + (y2 - y1) + 36 + extra)
         self._animate_to(self.WIDE, max(150, height))
 
     def _watch(self) -> None:
