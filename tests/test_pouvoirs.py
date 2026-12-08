@@ -288,3 +288,44 @@ class LexosCommandTests(unittest.TestCase):
         self.assertEqual(planner.plan("prends une capture d'écran").name, "lexos_capture")
         self.assertEqual(planner.plan("Ouvre les paramètres"), ActionRequest("open_application", {"name": "parametres"}))
         self.assertEqual(planner.plan("Ouvre Firefox"), ActionRequest("open_application", {"name": "firefox"}))
+
+
+class LinuxFallbackTests(unittest.TestCase):
+    def test_brightness_uses_xrandr_without_lexos(self):
+        from unittest import mock
+        from ios_ia import pouvoirs
+
+        calls = []
+
+        class Done:
+            returncode = 0
+            stdout = "HDMI-1 connected primary 1920x1080+0+0\nDP-1 disconnected\n"
+            stderr = ""
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            return Done()
+
+        which = lambda name: "/usr/bin/xrandr" if name == "xrandr" else None
+        with mock.patch.object(pouvoirs.shutil, "which", which), mock.patch.object(pouvoirs.subprocess, "run", fake_run):
+            self.assertIsNone(pouvoirs.run_lexos_command(["lexos-brightness", "50"]))
+        self.assertIn(["/usr/bin/xrandr", "--output", "HDMI-1", "--brightness", "0.50"], calls)
+        self.assertFalse(any("DP-1" in call for call in calls))
+
+    def test_capture_uses_xfce_tool_without_lexos(self):
+        from unittest import mock
+        from ios_ia import pouvoirs
+
+        calls = []
+
+        class Done:
+            returncode = 0
+            stdout = stderr = ""
+
+        with tempfile.TemporaryDirectory() as home:
+            which = lambda name: "/usr/bin/xfce4-screenshooter" if name == "xfce4-screenshooter" else None
+            with mock.patch.object(pouvoirs.shutil, "which", which), \
+                 mock.patch.object(pouvoirs.subprocess, "run", lambda argv, **k: calls.append(argv) or Done()), \
+                 mock.patch.object(pouvoirs.Path, "home", lambda: Path(home)):
+                self.assertIsNone(pouvoirs.run_lexos_command(["lexos-capture"]))
+        self.assertEqual(calls[0][:3], ["/usr/bin/xfce4-screenshooter", "--fullscreen", "--save"])

@@ -442,21 +442,68 @@ def open_folder(path: Path) -> str | None:
 LEXOS_COMMANDS = {"lexos-brightness", "lexos-capture"}
 
 
+def _run(argv: list[str]) -> tuple[bool, str]:
+    try:
+        completed = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    detail = (completed.stderr or completed.stdout or "").strip()[:150]
+    return completed.returncode == 0, detail
+
+
+def _brightness_fallback(level: str) -> str | None:
+    """Sans LexOS Pro : assombrissement logiciel avec xrandr (écrans branchés)."""
+
+    xrandr = shutil.which("xrandr")
+    if not xrandr:
+        return "Ni lexos-brightness ni xrandr ne sont disponibles sur ce système."
+    try:
+        listing = subprocess.run([xrandr, "--query"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"xrandr ne répond pas : {exc}"
+    outputs = [line.split()[0] for line in listing.splitlines() if " connected" in line]
+    if not outputs:
+        return "Aucun écran trouvé par xrandr."
+    value = f"{int(level) / 100:.2f}"
+    for name in outputs:
+        ok, detail = _run([xrandr, "--output", name, "--brightness", value])
+        if not ok:
+            return f"xrandr a refusé : {detail}"
+    return None
+
+
+def _capture_fallback() -> str | None:
+    """Sans LexOS Pro : outil de capture de XFCE, GNOME ou ImageMagick."""
+
+    folder = Path.home() / "Images"
+    folder.mkdir(exist_ok=True)
+    target = folder / f"capture-{datetime.now():%Y%m%d-%H%M%S}.png"
+    for tool, argv in (
+        ("xfce4-screenshooter", ["--fullscreen", "--save", str(target)]),
+        ("gnome-screenshot", ["-f", str(target)]),
+        ("import", ["-window", "root", str(target)]),
+    ):
+        executable = shutil.which(tool)
+        if executable:
+            ok, detail = _run([executable, *argv])
+            return None if ok else f"{tool} a refusé : {detail}"
+    return "Aucun outil de capture d'écran trouvé (xfce4-screenshooter, gnome-screenshot ou ImageMagick)."
+
+
 def run_lexos_command(argv: list[str]) -> str | None:
-    """Lance une commande LexOS de la liste fixe. Retourne None si c'est réussi."""
+    """Lance une commande LexOS de la liste fixe. Retourne None si c'est réussi.
+
+    Hors de LexOS Pro (ex. Portail WSL avec XFCE), passe aux outils Linux de base.
+    """
 
     if not argv or argv[0] not in LEXOS_COMMANDS:
         return "Commande LexOS refusée."
     executable = shutil.which(argv[0])
     if executable is None:
+        if argv[0] == "lexos-brightness":
+            return _brightness_fallback(argv[1])
+        if argv[0] == "lexos-capture":
+            return _capture_fallback()
         return "Cette commande n'existe que dans LexOS Pro (introuvable sur ce système)."
-    try:
-        completed = subprocess.run(
-            [executable, *argv[1:]], capture_output=True, text=True, timeout=30, check=False
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        return f"LexOS a refusé la commande : {exc}"
-    if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "").strip()[:150]
-        return "LexOS a refusé la commande" + (f" : {detail}" if detail else ".")
-    return None
+    ok, detail = _run([executable, *argv[1:]])
+    return None if ok else "LexOS a refusé la commande" + (f" : {detail}" if detail else ".")

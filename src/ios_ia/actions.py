@@ -283,7 +283,7 @@ class ActionBroker:
         error = self.lexos_runner(["lexos-capture"])
         if error:
             return ActionResult(False, error)
-        return ActionResult(True, "Capture d'écran prise : elle est dans tes images (lexos-capture dossier).", {"captured": True})
+        return ActionResult(True, "Capture d'écran prise : elle est dans ton dossier Images.", {"captured": True})
 
     def _execution_allowed(self, execute: bool | None) -> bool:
         return self.execute if execute is None else execute
