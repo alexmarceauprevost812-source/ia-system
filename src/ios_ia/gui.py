@@ -21,7 +21,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from . import agenda, espace, gui_docks, lanceur, pouvoirs
+from . import agenda, espace, gui_docks, instance, lanceur, pouvoirs
 from .agent import Agent
 from .apparence import (
     BUILTIN_WALLPAPERS,
@@ -323,7 +323,7 @@ class ConversationView:
 class IosIAGui:
     """Application principale, avec appels IA hors du fil graphique."""
 
-    def __init__(self, root, agent: Agent) -> None:
+    def __init__(self, root, agent: Agent, mode: str | None = None) -> None:
         self.root = root
         self.agent = agent
         self.pending = False
@@ -331,7 +331,7 @@ class IosIAGui:
         self.ui_queue = queue.Queue()
         self.history: list[tuple[str, str, str]] = []  # (genre, titre, message)
         self.prefs = load_interface_prefs()
-        self.mode = self.prefs.get("mode", "fenetre")
+        self.mode = mode or self.prefs.get("mode", "fenetre")
         self.banner_photo = None
         self.desk_photo = None
         self.dock_photos: list = []
@@ -380,6 +380,17 @@ class IosIAGui:
         self.set_brain(brain_from_agent(self.agent))
         self.refresh_journal()
         self._show_mode()
+
+    def bring_to_front(self) -> None:
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.attributes("-topmost", True)
+            self.root.after(300, lambda: self.root.attributes("-topmost", False))
+            self.root.focus_force()
+            self.input.focus_set()
+        except (tk.TclError, AttributeError):
+            pass
 
     def switch_mode(self, mode: str) -> None:
         self.mode = mode
@@ -1122,6 +1133,13 @@ class IosIAGui:
                 break
             if item[0] == "result":
                 self._finish(item[1], item[2])
+            elif item[0] == "remote_question":
+                self.bring_to_front()
+                if item[1]:
+                    if self.pending:
+                        self.append_message("system", "Je finis ma réponse, puis repose-moi ta question.")
+                    else:
+                        self.ask(item[1])
             elif item[0] == "launch_error":
                 self.set_chat(True)
                 self.append_message("error", item[1])
@@ -1843,7 +1861,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="ouvrir seulement la barre en haut du bureau")
     parser.add_argument("--bureau", action="store_true",
                         help="ouvrir ios-ia en bureau plein écran (barre, conversation, dock)")
+    parser.add_argument("--question", metavar="TEXTE",
+                        help="poser une question à ios-ia (la barre du bureau LexOS s'en sert) : "
+                             "la fenêtre déjà ouverte la reçoit, sinon une fenêtre s'ouvre")
     args = parser.parse_args(argv)
+    if args.question is not None and instance.send_question(args.question):
+        return 0
     if args.request:
         parser.error("ios-ia-gui ne prend pas de demande positionnelle.")
     try:
@@ -1867,7 +1890,10 @@ def main(argv: list[str] | None = None) -> int:
         prefs = load_interface_prefs()
         prefs["mode"] = "bureau"
         save_interface_prefs(prefs)
-    app = IosIAGui(root, agent)
+    app = IosIAGui(root, agent, mode="fenetre" if args.question is not None and not args.bureau else None)
+    instance.listen(lambda question: app.ui_queue.put(("remote_question", question)))
+    if args.question:
+        root.after(600, lambda: app.ui_queue.put(("remote_question", args.question)))
     if args.barre:
         root.withdraw()
         CenterBar(app, standalone=True)
