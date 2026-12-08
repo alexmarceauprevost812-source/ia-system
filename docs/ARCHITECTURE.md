@@ -20,9 +20,13 @@ flowchart TD
 
 ## Composants actuels
 
+### Terminal interactif
+
+Le terminal guide l’utilisateur, conserve le contexte de la session et affiche les erreurs du modèle. Les commandes commençant par `/` sont locales et ne sont jamais envoyées à l’IA. En mode réel, une confirmation humaine précède chaque action avec effet de bord.
+
 ### Planificateur Ollama
 
-Le planificateur envoie la demande et le contrat d’actions au modèle local. Il attend uniquement un objet JSON et refuse les réponses mal formées. Aucune sortie du modèle n’est exécutée comme du code.
+Le planificateur envoie la demande, l’historique limité de la session et le contrat d’actions au modèle local. Il attend uniquement un objet JSON et refuse les réponses mal formées. Aucune sortie du modèle n’est exécutée comme du code.
 
 ### Moteur de secours
 

@@ -2,7 +2,7 @@
 
 **Un système d’exploitation open source pensé autour de l’intelligence artificielle locale.**
 
-> **État actuel : prototype 0.1 en espace utilisateur.** Ce dépôt ne contient pas encore un système d’exploitation démarrable. La première étape est un agent système exécutable, avec Ollama comme fournisseur d’IA par défaut.
+> **État actuel : prototype 0.2 en espace utilisateur.** Ce dépôt ne contient pas encore un système d’exploitation démarrable. La première étape est un terminal IA interactif, avec Ollama comme fournisseur d’IA par défaut.
 
 ## Vision
 
@@ -14,9 +14,11 @@ Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose 
 - **Local d’abord** : les données et les demandes restent sur la machine lorsque le modèle local est utilisé.
 - **Pouvoir limité** : l’IA produit une intention structurée ; un courtier d’actions vérifie chaque demande avant son exécution.
 
-## Fonctionnalités de la version 0.1
+## Fonctionnalités de la version 0.2
 
+- Terminal interactif guidé, lancé avec la commande `ios-ia`.
 - Conversation ou demande d’action en langage naturel avec Ollama.
+- Contexte conservé pendant la session et effaçable avec `/nouveau`.
 - Modèle configurable, `llama3.2:3b` par défaut.
 - Actions système initiales : ouvrir une application autorisée, lister des fichiers et afficher la configuration.
 - Simulation des ouvertures d’applications par défaut ; `--execute` est nécessaire pour une exécution réelle.
@@ -41,7 +43,13 @@ Démarre Ollama dans un autre terminal s’il ne fonctionne pas déjà :
 ollama serve
 ```
 
-Puis utilise l’agent :
+Puis lance le terminal interactif :
+
+```bash
+ios-ia
+```
+
+Tu peux parler naturellement ou utiliser `/aide` pour découvrir les commandes. Il est aussi possible d’envoyer une demande unique :
 
 ```bash
 ios-ia "Bonjour, que peux-tu faire ?"
@@ -49,7 +57,7 @@ ios-ia "Ouvre Firefox"
 ios-ia "Liste les fichiers du dossier courant"
 ```
 
-Les demandes d’ouverture d’application sont simulées par défaut. Pour autoriser réellement cette action sur ta machine :
+Même avec `--execute`, le terminal interactif demande une confirmation avant chaque ouverture. Pour une demande unique :
 
 ```bash
 ios-ia --execute "Ouvre Firefox"
@@ -89,6 +97,7 @@ L’IA ne reçoit **aucune commande shell générale**. Chaque action possède u
 
 ## Documentation
 
+- [Guide du terminal IA](docs/TERMINAL.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Feuille de route](docs/ROADMAP.md)
 - [Direction visuelle](docs/DESIGN.md)

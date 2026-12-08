@@ -12,7 +12,16 @@ Cette feuille de route décrit des jalons techniques, pas des dates promises.
 - [ ] Intégration continue GitHub Actions.
 - [ ] Documentation d’installation vérifiée sur plusieurs distributions Linux.
 
-## 0.2 — Interface de démonstration
+## 0.2 — Terminal IA guidé
+
+- [x] Session interactive lancée avec `ios-ia`.
+- [x] Aide et exemples intégrés.
+- [x] Contexte conservé pendant la conversation.
+- [x] Commandes `/aide`, `/etat`, `/nouveau`, `/mode` et `/quitter`.
+- [x] Confirmation avant chaque ouverture réelle d’application.
+- [x] Guide d’installation et de dépannage.
+
+## 0.3 — Interface de démonstration
 
 - [ ] Fenêtre principale noire et orange.
 - [ ] Conversation IA locale en temps réel.
@@ -20,7 +29,7 @@ Cette feuille de route décrit des jalons techniques, pas des dates promises.
 - [ ] Centre de notifications et réglages de confidentialité.
 - [ ] Journal consultable des actions.
 
-## 0.3 — Services et sécurité
+## 0.4 — Services et sécurité
 
 - [ ] Service système séparé de l’interface.
 - [ ] Permissions par application et par action.
@@ -28,7 +37,7 @@ Cette feuille de route décrit des jalons techniques, pas des dates promises.
 - [ ] Stockage chiffré de la configuration.
 - [ ] Tests d’intrusion sur le protocole d’actions.
 
-## 0.4 — Image Linux démarrable
+## 0.5 — Image Linux démarrable
 
 - [ ] Construction reproductible d’une image pour machine virtuelle.
 - [ ] Démarrage automatique de l’interface ios-ia.
