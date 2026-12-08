@@ -167,6 +167,22 @@ class RoundButton:
         return self
 
 
+UNDO_LINE = "↩️ Annuler cette action"
+_UNDO_HANDLER = [None]   # rempli par la fenêtre ios-ia
+
+
+def _undo_clicked() -> None:
+    if callable(_UNDO_HANDLER[0]):
+        _UNDO_HANDLER[0]()
+
+
+def split_undo(text: str) -> tuple[str, bool]:
+    """Enlève la ligne « Annuler » du texte : elle devient un lien cliquable."""
+    if UNDO_LINE not in text:
+        return text, False
+    return "\n".join(line for line in text.splitlines() if line.strip() != UNDO_LINE).rstrip(), True
+
+
 def _open_link(path) -> None:
     """Clic sur un chemin : on l'ouvre (un programme n'est jamais lancé, seul son dossier s'ouvre)."""
     problem = liens.open_link(path)
@@ -375,10 +391,19 @@ class Bubble:
         title = c.create_text(self.PAD_X, self.PAD_Y, text=self.title, anchor="nw",
                               fill=self.title_color, font=(FONT, 9, "bold"))
         tb = c.bbox(title)
-        body = c.create_text(self.PAD_X, tb[3] + 4, text=self.body or " ", anchor="nw",
+        shown, undoable = split_undo(self.body)
+        body = c.create_text(self.PAD_X, tb[3] + 4, text=shown or " ", anchor="nw",
                              fill=self.text_color, font=(FONT, 11), width=self.wrap)
         bb = c.bbox(body)
         right, bottom = bb[2], bb[3]
+        if undoable:
+            undo = c.create_text(self.PAD_X, bottom + 8, text=UNDO_LINE + " (remet tout comme avant)", anchor="nw",
+                                 fill="#FFB25B", font=(FONT, 10, "bold underline"))
+            c.tag_bind(undo, "<Button-1>", lambda _e: _undo_clicked())
+            c.tag_bind(undo, "<Enter>", lambda _e: c.configure(cursor="hand2"))
+            c.tag_bind(undo, "<Leave>", lambda _e: c.configure(cursor=""))
+            ub = c.bbox(undo)
+            right, bottom = max(right, ub[2]), ub[3]
         # Les fichiers et dossiers cités deviennent des liens : un clic les ouvre.
         for path in self._links():
             link = c.create_text(self.PAD_X, bottom + 6, text=liens.label(path) + "  ↗", anchor="nw",
@@ -467,6 +492,7 @@ class IosIAGui:
         self.pending = False
         self.closed = False
         self.ui_queue = queue.Queue()
+        _UNDO_HANDLER[0] = self.undo_last   # le lien « Annuler » des réponses
         self.history: list[tuple[str, str, str]] = []  # (genre, titre, message)
         self.prefs = load_interface_prefs()
         self.mode = mode or self.prefs.get("mode", "fenetre")
@@ -1251,6 +1277,10 @@ class IosIAGui:
         self.append_message("user", shown)
         self._start("L’IA prépare une réponse…")
         threading.Thread(target=self._worker, args=(text,), daemon=True).start()
+
+    def undo_last(self) -> None:
+        """Le lien « ↩️ Annuler cette action » : remettre les fichiers comme avant (avec ta permission)."""
+        self.run_action("undo_magic", {}, "Annuler")
 
     def run_action(self, action: str, arguments: dict, label: str | None = None) -> None:
         """Bouton rapide : action précise envoyée au service, sans passer par l'IA."""
@@ -2373,10 +2403,16 @@ class IaIsland:
                     c.create_rectangle(left, y0, right, y0 + 8, fill="", outline=COLORS["border"])
         elif self.answer_text and h > 110:
             fill, border, color = bubble_colors(self.answer_kind)
-            answer = c.create_text(22, 100, text=self.answer_text, anchor="nw", width=w - 44,
+            shown, undoable = split_undo(self.answer_text)
+            answer = c.create_text(22, 100, text=shown, anchor="nw", width=w - 44,
                                    fill=COLORS["text"] if self.answer_kind != "error" else color, font=(FONT, 11))
             # Fichiers et dossiers cités : cliquables, comme un lien web.
             y = c.bbox(answer)[3] + 6
+            if undoable and y <= h - 34:
+                undo = c.create_text(22, y + 2, text=UNDO_LINE + "  (remet tout comme avant)", anchor="nw",
+                                     fill="#FFB25B", font=(FONT, 10, "bold underline"))
+                self._hotspot(undo, _undo_clicked)
+                y = c.bbox(undo)[3] + 6
             for path in self._answer_links():
                 if y > h - 34:
                     break
@@ -2512,7 +2548,7 @@ class IaIsland:
         x1, y1, x2, y2 = self.canvas.bbox(probe)
         self.canvas.delete(probe)
         self._full_answer = self.answer_text
-        extra = 24 * len(self._answer_links())
+        extra = 24 * len(self._answer_links()) + (26 if UNDO_LINE in self.answer_text else 0)
         height = min(int(self.window.winfo_screenheight() * 0.6), 100 + (y2 - y1) + 36 + extra)
         self._animate_to(self.WIDE, max(150, height))
 

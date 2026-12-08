@@ -53,6 +53,10 @@ L'humain garde toujours le dernier mot :
   téléchargé), plus aucune commande réseau, et une modification demande « OUI » ;
 - plans de 2 à 6 commandes signés une fois ; la pastille montre l'étape en cours et **■ ARRÊTER** coupe la commande ;
 - au plus 10 commandes par minute ;
+- **la cage** (LexOS / Linux / WSL2, avec `bubblewrap`) : la commande voit tout le système en lecture seule,
+  écrit seulement dans le dossier visé et n'a pas Internet sauf si elle en a besoin ;
+- **↩️ Annuler** : avant une modification, une copie de sécurité est faite ; « Annuler cette action »
+  (ou dire « annule ») remet tout comme avant, et la version d'après va à la corbeille ;
 - l'IA locale (Ollama) ne peut jamais proposer de commande : le service la refuse ;
 - durée limitée (2 min), sortie limitée, chaque commande est inscrite au journal.
 

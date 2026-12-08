@@ -315,7 +315,7 @@ def _kill(proc: subprocess.Popen) -> None:
         pass
 
 
-def run(command: str, timeout: int = TIMEOUT_S, should_stop=None) -> tuple[bool, str]:
+def run(command: str, timeout: int = TIMEOUT_S, should_stop=None, cage: dict | None = None) -> tuple[bool, str]:
     """Exécute la commande déjà SIGNÉE. Rien n'est lu au clavier ; durée et sortie limitées ;
     should_stop() est vérifié 5 fois par seconde (le bouton STOP)."""
     import tempfile
@@ -329,7 +329,8 @@ def run(command: str, timeout: int = TIMEOUT_S, should_stop=None) -> tuple[bool,
     extra = {} if os.name == "nt" else {"start_new_session": True}
     with tempfile.TemporaryFile() as out:
         try:
-            proc = subprocess.Popen(shell_argv(command), cwd=str(Path.home()), stdin=subprocess.DEVNULL,
+            argv = cage_argv(command, cage) if cage and cage.get("ok") else shell_argv(command)
+            proc = subprocess.Popen(argv, cwd=str(Path.home()), stdin=subprocess.DEVNULL,
                                     stdout=out, stderr=subprocess.STDOUT, env=env, **extra)
         except OSError as exc:
             return False, f"Impossible de lancer la commande : {exc}"
@@ -571,3 +572,63 @@ def request_stop() -> bool:
 
 def stop_requested() -> bool:
     return stop_path().exists()
+
+
+# --- La cage (bac à sable) -------------------------------------------------------------------
+# Sous Linux / LexOS / WSL2, la commande signée tourne dans bubblewrap : tout le système est en
+# LECTURE SEULE, sauf les dossiers visés ; Internet est coupé, sauf si la commande en a besoin.
+# Même si quelqu'un signe trop vite, la commande ne peut pas en faire plus que prévu.
+
+def cage_tool() -> str | None:
+    if os.name == "nt":
+        return None
+    return shutil.which("bwrap")
+
+
+def cage_plan(command: str, color: str) -> dict:
+    """Ce que la cage permettra : {"ok", "ecrit", "reseau", "pourquoi"}."""
+    tool = cage_tool()
+    network = touches_network(command)
+    if tool is None:
+        why = ("pas de cage sous Windows" if os.name == "nt"
+               else "cage non installée (sudo apt install bubblewrap)")
+        return {"ok": False, "ecrit": [], "reseau": network, "pourquoi": why}
+    if color == GREEN:
+        return {"ok": True, "ecrit": [], "reseau": network, "pourquoi": "lecture seulement"}
+    if color == RED:
+        return {"ok": False, "ecrit": [], "reseau": network, "pourquoi": "commande système (pas de cage possible)"}
+    writable: list[Path] = []
+    for raw in touched_paths(command):
+        path = Path(os.path.expanduser(raw))
+        if not path.is_absolute():
+            continue
+        target = path if path.is_dir() else path.parent
+        while not target.exists() and target != target.parent:
+            target = target.parent
+        if target == Path("/") or target in writable:
+            continue
+        writable.append(target)
+    if not writable:
+        return {"ok": False, "ecrit": [], "reseau": network, "pourquoi": "aucun dossier précis dans la commande"}
+    return {"ok": True, "ecrit": writable, "reseau": network, "pourquoi": "dossiers visés seulement"}
+
+
+def cage_argv(command: str, plan: dict) -> list[str]:
+    argv = [cage_tool() or "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--bind", "/tmp", "/tmp", "--die-with-parent", "--new-session"]   # /tmp reste utilisable
+    for folder in plan["ecrit"]:
+        argv += ["--bind", str(folder), str(folder)]
+    if not plan["reseau"]:
+        argv.append("--unshare-net")
+    return argv + shell_argv(command)
+
+
+def cage_label(plan: dict) -> str:
+    if not plan["ok"]:
+        return f"🔓 Sans cage : {plan['pourquoi']}."
+    net = "avec Internet" if plan["reseau"] else "sans Internet"
+    if not plan["ecrit"]:
+        return f"🔒 Dans la cage : ne peut rien modifier, {net}."
+    home = str(Path.home())
+    where = ", ".join(str(p).replace(home, "~", 1) for p in plan["ecrit"])
+    return f"🔒 Dans la cage : peut écrire seulement dans {where}, {net}."

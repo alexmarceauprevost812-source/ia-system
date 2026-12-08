@@ -181,6 +181,8 @@ class TerminalIA:
             text = f"ouvrir {request.arguments.get('name', '?')} de Mon espace"
         elif request.name == "run_command":
             text = "exécuter cette commande proposée par Claude"
+        elif request.name == "undo_magic":
+            text = "annuler la dernière commande"
         elif request.name == "run_plan":
             text = "exécuter ce plan proposé par Claude"
         elif request.name == "run_routine":

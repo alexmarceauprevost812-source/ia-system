@@ -58,6 +58,8 @@ class SystemService:
             return self._routine(request, confirm, brain)
         if request.name in {"run_command", "run_plan"}:
             return self._magic(request, confirm, brain, untrusted)
+        if request.name == "undo_magic":
+            return self._undo(request, confirm, brain)
         permission = self.policy.for_action(request.name)
         if permission == Permission.DENY:
             message = f"Action refusée : {request.name!r} n'est pas autorisée."
@@ -183,6 +185,26 @@ class SystemService:
             if touched:
                 head += "\n📁 Touche à : " + " · ".join(touched)
             details = f"{head}\n$ {command}"
+        # La cage et l'annulation, dites AVANT de signer.
+        from . import annuler
+
+        cages = [magie.cage_plan(cmd, c) if not t else None for cmd, c, _r, t, _w in steps]
+        undo_paths = annuler.paths_from([cmd for cmd, c, _r, t, _w in steps if c in (magie.ORANGE, magie.RED)
+                                         and not t])
+        extra = []
+        shown_cages = [cg for cg in cages if cg is not None]
+        if shown_cages:
+            extra.append(magie.cage_label(shown_cages[0]) if len(shown_cages) == 1 else
+                         ("🔒 Chaque étape dans sa cage." if all(cg["ok"] for cg in shown_cages)
+                          else "🔓 Certaines étapes sans cage : " + "; ".join(
+                              sorted({cg["pourquoi"] for cg in shown_cages if not cg["ok"]}))))
+        if undo_paths:
+            extra.append("↩️ Annulable : copie de sécurité avant, bouton « Annuler » après.")
+        elif color in (magie.ORANGE, magie.RED) and not any(t for *_x, t, _w in steps):
+            extra.append("↩️ Pas annulable : aucun chemin précis à sauvegarder.")
+        if extra:
+            first, _, rest = details.partition("\n")
+            details = first + "\n" + "\n".join(extra) + ("\n" + rest if rest else "")
         if not self.broker.execute:
             return self._finish(request, ActionResult(True, f"Simulation (rien n'est exécuté) :\n{details}",
                                                       {"simulated": True}), "simulation", brain)
@@ -202,8 +224,9 @@ class SystemService:
                                                       {"cancelled": True}), "annulee", brain)
         lines, all_ok, external = [], True, False
         magie.clear_progress()
+        undo_id = annuler.prepare(undo_paths, steps[0][0] if not plan else (why or "plan")) if undo_paths else None
         try:
-            for number, (command, c, _r, trash, _w) in enumerate(steps, 1):
+            for number, ((command, c, _r, trash, _w), cage) in enumerate(zip(steps, cages), 1):
                 prefix = f"{number}. " if plan else ""
                 if magie.stop_requested():
                     all_ok = False
@@ -213,7 +236,7 @@ class SystemService:
                 magie.write_progress(number, len(steps), command, c)
                 self._magic_times = [t for t in getattr(self, "_magic_times", []) if _time.monotonic() - t < 60]
                 self._magic_times.append(_time.monotonic())
-                ok, output = magie.to_trash(trash) if trash else magie.run(command, should_stop=magie.stop_requested)
+                ok, output = magie.to_trash(trash) if trash else magie.run(command, should_stop=magie.stop_requested, cage=cage)
                 external = external or magie.reads_untrusted(command)
                 mark = "✓" if ok else "✗"
                 lines.append(f"{prefix}{mark} $ {command}\n{output}")
@@ -225,8 +248,32 @@ class SystemService:
                     break
         finally:
             magie.clear_progress()
-        result = ActionResult(all_ok, "\n".join(lines), {"couleur": color, "contenu_externe": external})
+        if undo_id:
+            lines.append("↩️ Annuler cette action")
+        result = ActionResult(all_ok, "\n".join(lines), {"couleur": color, "contenu_externe": external,
+                                                         "annuler": undo_id})
         return self._finish(request, result, "autorisee", brain)
+
+    def _undo(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
+        """Annuler la dernière commande du mode magique : remettre les fichiers comme avant."""
+        from . import annuler
+
+        ident = request.arguments.get("id") or annuler.last()
+        text = annuler.describe(ident) if isinstance(ident, str) else None
+        if not text:
+            return self._finish(request, ActionResult(False, "Rien à annuler pour l'instant."), "refusee", brain)
+        if not self.broker.execute:
+            return self._finish(request, ActionResult(True, f"Simulation : annulerait « {text} »",
+                                                      {"simulated": True}), "simulation", brain)
+        shown = ActionRequest("undo_magic", {"id": ident, "_apercu": text})
+        if confirm is None:
+            return self._finish(request, ActionResult(False, "Confirmation requise pour annuler.",
+                                                      {"confirmation_required": True}), "confirmation_requise", brain)
+        if not confirm(shown):
+            return self._finish(request, ActionResult(True, "Annulation abandonnée : rien n'a changé.",
+                                                      {"cancelled": True}), "annulee", brain)
+        ok, message = annuler.undo(ident)
+        return self._finish(request, ActionResult(ok, message), "autorisee", brain)
 
     def _routine(self, request: ActionRequest, confirm, brain: str | None) -> ActionResult:
         """Une routine : toute la liste montrée, UNE permission pour le groupe.

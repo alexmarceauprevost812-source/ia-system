@@ -351,11 +351,11 @@ class HybridPlanner:
     # partent tout de suite (moins d'une seconde) au lieu d'attendre Claude
     # (10 à 15 s de démarrage à chaque question). ALEX (8 déc.) : « mode jeu »
     # prenait 15 secondes.
-    FAST_ACTIONS = frozenset({
+    FAST_ACTIONS = frozenset({"undo_magic"} | set({
         "run_routine", "system_status", "find_files", "biggest_files", "organize_downloads",
         "undo_organize", "open_folder", "open_application", "set_theme", "set_wallpaper",
         "agenda_list", "lexos_capture", "lexos_luminosite", "use_connexion", "open_espace",
-    })
+    }))
     FAST_MAX_WORDS = 12
 
     def __init__(self, planners: Sequence, fast: bool = True) -> None:
@@ -417,6 +417,9 @@ class RuleBasedPlanner:
 
     def plan(self, text: str) -> ActionRequest:
         normalized = self._normalize(text).strip()
+        if re.fullmatch(r"(?:stp |svp )?annule(?:r|s)?(?: (?:ca|ça|tout ca|la derniere (?:commande|action)|"
+                        r"ce que tu (?:viens de faire|as fait)))?(?: stp| svp)?[ .!]*", normalized):
+            return ActionRequest("undo_magic", {})
         attached = re.search(r"\[Fichiers joints dans Mon espace : (.+?) \(", text)
         if attached and re.search(r"\b(?:ouvre|ouvrir|montre|affiche|joue|lis)\b", normalized):
             return ActionRequest("open_espace", {"name": attached.group(1).strip()})
