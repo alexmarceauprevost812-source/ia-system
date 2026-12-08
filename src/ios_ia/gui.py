@@ -2301,8 +2301,8 @@ class IaIsland:
         try:
             from PIL import Image as _Image, ImageTk as _ImageTk
 
-            picture = _Image.open(Path(__file__).with_name("icones") / "ios-ia-256.png").convert("RGBA")
-            self._logo_photo = _ImageTk.PhotoImage(picture.resize((24, 24), _Image.LANCZOS))
+            picture = _Image.open(Path(__file__).with_name("icones") / "ios-ia-petit.png").convert("RGBA")
+            self._logo_photo = _ImageTk.PhotoImage(picture.resize((34, 34), _Image.LANCZOS))
         except (ImportError, OSError):
             self._logo_photo = None
         return self._logo_photo
@@ -2327,7 +2327,7 @@ class IaIsland:
         round_rect(c, 1, 1, w - 2, h - 2, min(20, h // 2), fill=self.BG, outline=glow, width=2)
         logo = self._logo()
         if logo is not None:
-            c.create_image(23, 20, image=logo)          # le vrai logo ios-ia
+            c.create_image(25, 20, image=logo)          # le vrai logo ios-ia
         else:
             c.create_oval(14, 11, 32, 29, fill=COLORS["accent"], outline="")
             c.create_text(23, 20, text="ia", fill="#160B02", font=(FONT, 8, "bold"))
@@ -2343,7 +2343,7 @@ class IaIsland:
                 x0 = pos + k * span // 6
                 c.create_line(max(14, x0), h - 3, min(w - 14, x0 + span // 6), h - 3, fill=color, width=3,
                               capstyle="round")
-        c.create_text(42, 20, text=label, anchor="w", fill=COLORS["accent_light"], font=(FONT, 11, "bold"))
+        c.create_text(46, 20, text=label, anchor="w", fill=COLORS["accent_light"], font=(FONT, 11, "bold"))
         if not self.expanded:
             c.create_text(w - 16, 20, text="!" if self.pending_alert else "✦", anchor="e", fill=glow,
                           font=("DejaVu Sans", 12, "bold"))
