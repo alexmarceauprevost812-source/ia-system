@@ -129,25 +129,55 @@ def _exec_argv(command: str) -> list[str]:
     return [part for part in parts if not (len(part) == 2 and part.startswith("%"))]
 
 
-def launch(app: App) -> str | None:
-    """Ouvre l'application. Retourne None si c'est réussi, sinon un message."""
+def _start(argv: list[str]) -> subprocess.Popen:
+    return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, start_new_session=True)
 
+
+def _failed(process: subprocess.Popen, wait: float = 1.5) -> str | None:
+    """L'application a-t-elle planté tout de suite ? Retourne son message d'erreur."""
     try:
-        if os.name == "nt":
+        code = process.wait(timeout=wait)
+    except subprocess.TimeoutExpired:
+        return None          # elle roule : c'est ouvert
+    if code == 0:
+        return None          # lanceur qui a passé la main (ex. gtk-launch, firefox déjà ouvert)
+    error = (process.stderr.read() if process.stderr else b"").decode("utf-8", "replace").strip()
+    return error.splitlines()[-1][:200] if error else f"code {code}"
+
+
+def launch(app: App, wait: float = 1.5) -> str | None:
+    """Ouvre l'application. Retourne None si c'est réussi, sinon un message clair.
+
+    On lance d'abord la ligne Exec du .desktop (fiable dans WSL), puis gtk-launch en secours,
+    et on vérifie qu'elle ne plante pas dans la première seconde et demie.
+    """
+
+    if os.name == "nt":
+        try:
             os.startfile(app.command)  # type: ignore[attr-defined]
             return None
-        gtk_launch = shutil.which("gtk-launch")
-        if gtk_launch:
-            argv = [gtk_launch, app.ident]
-        else:
-            argv = _exec_argv(app.command)
-            if not argv or not shutil.which(argv[0]):
-                return f"Impossible de lancer {app.name}."
-        subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
-        return None
-    except OSError as exc:
-        return f"Impossible de lancer {app.name} : {exc}"
+        except OSError as exc:
+            return f"Impossible de lancer {app.name} : {exc}"
+    attempts = []
+    argv = _exec_argv(app.command)
+    if argv and (shutil.which(argv[0]) or Path(argv[0]).is_file()):
+        attempts.append(argv)
+    gtk_launch = shutil.which("gtk-launch")
+    if gtk_launch:
+        attempts.append([gtk_launch, app.ident])
+    if not attempts:
+        return f"Impossible de lancer {app.name} : le programme « {argv[0] if argv else app.command} » est introuvable."
+    last = ""
+    for attempt in attempts:
+        try:
+            error = _failed(_start(attempt), wait)
+        except OSError as exc:
+            error = str(exc)
+        if error is None:
+            return None
+        last = error
+    return f"{app.name} ne s'est pas ouvert : {last}"
 
 
 ICON_THEMES = ("Papirus", "Papirus-Dark", "Yaru", "elementary-xfce", "elementary-xfce-dark", "Adwaita",

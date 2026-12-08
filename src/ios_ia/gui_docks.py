@@ -270,8 +270,10 @@ class FavDock:
         self.out = 0.0          # 0 = rangé à 50 % dans le bord, 1 = sorti au complet
         self.want_out = False
         self.job = None
+        self.slots: list = []
         canvas.bind("<Motion>", self._motion, add="+")
         canvas.bind("<Leave>", lambda e: self._set_out(False), add="+")
+        canvas.bind("<Button-1>", self._click, add="+")
         canvas.bind("<MouseWheel>", self._wheel, add="+")
         canvas.bind("<Button-4>", lambda e: self._scroll(-1, e), add="+")
         canvas.bind("<Button-5>", lambda e: self._scroll(1, e), add="+")
@@ -309,15 +311,13 @@ class FavDock:
         if self.first + self.VISIBLE < len(self.entries):
             canvas.create_text(x, top + height + 4, text="▼", fill="#FF7A00", font=("DejaVu Sans", 9),
                                tags="favdock")
+        self.slots = []
         for offset, (name, _glyph, command, _options) in enumerate(shown):
             index = self.first + offset
             y = top + offset * step + step // 2
-            tag = f"favdock-{index}"
             hovered = self.hover == index
-            canvas.create_image(x, y, image=self._photo(index, hovered), tags=("favdock", tag))
-            canvas.tag_bind(tag, "<Button-1>", lambda e, c=command: c())
-            canvas.tag_bind(tag, "<Enter>", lambda e, i=index: self._set_hover(i))
-            canvas.tag_bind(tag, "<Leave>", lambda e: self._set_hover(None))
+            canvas.create_image(x, y, image=self._photo(index, hovered), tags="favdock")
+            self.slots.append((index, x, y, self.size // 2 + 4))
             if hovered and self.out >= 1.0:  # bulle du nom, comme .fav-nom d'OnionNav
                 text_id = canvas.create_text(x + self.size // 2 + 26, y, text=name, anchor="w",
                                              fill="#F4EEE8", font=("DejaVu Sans", 10), tags="favdock")
@@ -328,10 +328,27 @@ class FavDock:
                 canvas.tag_lower(pill, text_id)
         canvas.tag_raise("favdock")
 
+    def _slot_at(self, x: int, y: int):
+        for index, cx, cy, radius in self.slots:
+            if (x - cx) ** 2 + (y - cy) ** 2 <= radius ** 2:
+                return index
+        return None
+
     def _motion(self, event) -> None:
         if self.entries:
             strip = self.size + 40 if self.want_out else self.size // 2 + 6
             self._set_out(event.x < self.left + strip)
+            self._set_hover(self._slot_at(event.x, event.y) if self.out >= 0.5 else None)
+
+    def _click(self, event) -> None:
+        index = self._slot_at(event.x, event.y)
+        if index is None or not self.entries:
+            return
+        self.hover = None
+        self.want_out = False
+        self.out = 0.0
+        self.draw()
+        self.entries[index][2]()
 
     def _set_out(self, wanted: bool) -> None:
         if wanted != self.want_out:
@@ -357,7 +374,8 @@ class FavDock:
         if index != self.hover:
             self.hover = index
             self.canvas.configure(cursor="hand2" if index is not None else "")
-            self.draw()
+            if self.job is None:
+                self.draw()
 
     def _inside(self, event) -> bool:
         return event.x < self.left + self.size + 60

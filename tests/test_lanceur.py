@@ -42,13 +42,24 @@ class LanceurTests(unittest.TestCase):
         self.assertEqual(lanceur._exec_argv("firefox-esr %u"), ["firefox-esr"])
         self.assertEqual(lanceur._exec_argv('sh -c "echo salut" %F'), ["sh", "-c", "echo salut"])
 
-    def test_launch_prefers_gtk_launch(self):
+    def test_launch_runs_exec_line_first(self):
         app = lanceur.find_app("thunar")
         calls = []
-        with mock.patch.object(lanceur.shutil, "which", lambda name: "/usr/bin/gtk-launch"), \
-             mock.patch.object(lanceur.subprocess, "Popen", lambda argv, **k: calls.append(argv)):
+        with mock.patch.object(lanceur.shutil, "which", lambda name: f"/usr/bin/{name}"), \
+             mock.patch.object(lanceur, "_start", lambda argv: calls.append(argv)), \
+             mock.patch.object(lanceur, "_failed", lambda p, w=1.5: None):
             self.assertIsNone(lanceur.launch(app))
-        self.assertEqual(calls, [["/usr/bin/gtk-launch", "thunar"]])
+        self.assertEqual(calls, [["thunar"]])
+
+    def test_launch_falls_back_then_reports_error(self):
+        app = lanceur.find_app("thunar")
+        calls = []
+        with mock.patch.object(lanceur.shutil, "which", lambda name: f"/usr/bin/{name}"), \
+             mock.patch.object(lanceur, "_start", lambda argv: calls.append(argv)), \
+             mock.patch.object(lanceur, "_failed", lambda p, w=1.5: "cannot open display"):
+            error = lanceur.launch(app)
+        self.assertEqual(calls, [["thunar"], ["/usr/bin/gtk-launch", "thunar"]])
+        self.assertIn("cannot open display", error)
 
 
 if __name__ == "__main__":

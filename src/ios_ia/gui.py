@@ -648,9 +648,22 @@ class IosIAGui:
             self.append_message("error", error)
 
     def _launch(self, app) -> None:
-        error = lanceur.launch(app)
-        if error:
-            self.append_message("error", error)
+        """Lance sans geler le bureau ; si l'app plante tout de suite, on le dit."""
+
+        self.stats_hint(f"Ouverture de {app.name}…")
+
+        def work():
+            error = lanceur.launch(app)
+            if error:
+                self.ui_queue.put(("launch_error", error))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def stats_hint(self, text: str) -> None:
+        try:
+            self.status_label.configure(text=text)
+        except (tk.TclError, AttributeError):
+            pass
 
     def _unpin(self, app) -> None:
         pins = self.prefs.get("dock")
@@ -1109,6 +1122,9 @@ class IosIAGui:
                 break
             if item[0] == "result":
                 self._finish(item[1], item[2])
+            elif item[0] == "launch_error":
+                self.set_chat(True)
+                self.append_message("error", item[1])
             elif item[0] == "windows":
                 if item[1] != self.open_windows:
                     self.open_windows = item[1]
