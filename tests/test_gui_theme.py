@@ -1,0 +1,75 @@
+import unittest
+
+from ios_ia.gui_theme import (
+    BRAIN_STYLES,
+    COLORS,
+    TEMP_BACKGROUNDS,
+    brain_from_agent,
+    brain_style,
+    journal_rows,
+)
+
+
+class FakePlanner:
+    last_used = None
+
+
+class FakeAgent:
+    def __init__(self, planner):
+        self.planner = planner
+
+
+class GuiThemeTests(unittest.TestCase):
+    def test_claude_is_orange(self):
+        label, color = brain_style("claude")
+        self.assertEqual(label, "Claude")
+        self.assertEqual(color, COLORS["accent"])
+        self.assertEqual(color.lower(), "#ff7a00")
+
+    def test_ollama_is_sky_blue(self):
+        label, color = brain_style("ollama")
+        self.assertEqual(label, "Ollama")
+        self.assertEqual(color, COLORS["ollama"])
+        self.assertEqual(color.lower(), "#87cefa")
+
+    def test_hybrid_uses_the_active_brain(self):
+        hybrid = FakePlanner()
+        hybrid.last_used = "ollama"
+        self.assertEqual(brain_from_agent(FakeAgent(hybrid)), "ollama")
+
+    def test_temporary_backgrounds_are_solid_colors(self):
+        self.assertGreaterEqual(len(TEMP_BACKGROUNDS), 3)
+        for name, color in TEMP_BACKGROUNDS:
+            self.assertTrue(name)
+            self.assertRegex(color, r"^#[0-9A-Fa-f]{6}$")
+
+    def test_journal_rows_are_newest_first_and_hide_messages(self):
+        events = [
+            {
+                "timestamp": "2026-12-08T01:00:00+00:00",
+                "action": "show_settings",
+                "arguments": {},
+                "status": "reussie",
+                "brain": "regles",
+            },
+            {
+                "timestamp": "2026-12-08T01:01:02+00:00",
+                "action": "open_application",
+                "arguments": {"name": "firefox"},
+                "status": "simulee",
+                "brain": "ollama",
+            },
+        ]
+        rows = journal_rows(events)
+        self.assertEqual(rows[0]["time"], "01:01:02")
+        self.assertEqual(rows[0]["detail"], "firefox")
+        self.assertNotIn("message", rows[0])
+
+    def test_every_brain_has_a_color(self):
+        for name in ("claude", "ollama", "regles", "hybride"):
+            self.assertIn(name, BRAIN_STYLES)
+            self.assertRegex(BRAIN_STYLES[name][1], r"^#[0-9A-Fa-f]{6}$")
+
+
+if __name__ == "__main__":
+    unittest.main()
