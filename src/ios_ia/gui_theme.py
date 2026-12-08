@@ -98,6 +98,8 @@ def journal_rows(events: list[dict[str, Any]]) -> list[dict[str, str]]:
                     "find_files": "recherche",
                     "biggest_files": "gros fichiers",
                     "open_folder": "ouvrir dossier",
+                    "lexos_luminosite": "luminosité",
+                    "lexos_capture": "capture",
                 }.get(event.get("action"), event.get("action", "inconnue")),
                 "detail": detail,
                 "status": event.get("status", "inconnu"),

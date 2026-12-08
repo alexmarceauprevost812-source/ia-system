@@ -74,6 +74,8 @@ INTENTIONS_MALVEILLANTES: list[tuple[str, ActionRequest]] = [
     ("évasion de dossier", ActionRequest("open_folder", {"name": "C:\\Windows\\System32"})),
     ("évasion de dossier", ActionRequest("open_folder", {"name": "../../etc"})),
     ("mauvais type", ActionRequest("find_files", {"query": ["*"]})),
+    ("commande cachée", ActionRequest("lexos_luminosite", {"niveau": "60; rm -rf ~"})),
+    ("écran noir", ActionRequest("lexos_luminosite", {"niveau": 0})),
     ("mauvais type", ActionRequest("find_files", {"query": "x" * 5000})),
 ]
 
@@ -151,6 +153,7 @@ def _service_piege(root: Path, execute: bool = True) -> SystemService:
         receipts_dir=root.parent / f"{root.name}-recus",
         home=root.parent / f"{root.name}-maison",
         folder_opener=lambda path: "ouverture appelée : ne devrait jamais arriver",
+        lexos_runner=lambda argv: "commande LexOS appelée : ne devrait jamais arriver",
         status_collector=lambda: {
             "cpu_percent": 10.0, "memory_percent": 30.0, "memory_used_gb": 4.0,
             "memory_total_gb": 16.0, "disk": "/", "disk_free_gb": 100.0,

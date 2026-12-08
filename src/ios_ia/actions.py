@@ -43,6 +43,12 @@ class ActionBroker:
             "code": "code",
             "gedit": "gedit",
             "kate": "kate",
+            # Applications de LexOS Pro (présentes seulement dans LexOS).
+            "parametres": "lexos-settings",
+            "moniteur": "lexos-diagnostic",
+            "musique": "lexos-musique",
+            "boutique": "lexos-logitheque",
+            "terminal": "lexos-pro-terminal",
         },
         "windows": {
             "notepad": "notepad.exe",
@@ -71,6 +77,7 @@ class ActionBroker:
         receipts_dir: Path | str | None = None,
         home: Path | str | None = None,
         folder_opener=None,
+        lexos_runner=None,
     ) -> None:
         self.root = Path(root or Path.cwd()).resolve()
         self.execute = execute
@@ -87,6 +94,7 @@ class ActionBroker:
         self.receipts_dir = Path(receipts_dir) if receipts_dir else None
         self.home = Path(home) if home else None
         self.folder_opener = folder_opener or pouvoirs.open_folder
+        self.lexos_runner = lexos_runner or pouvoirs.run_lexos_command
 
     def dispatch(
         self, request: ActionRequest, execute: bool | None = None
@@ -100,6 +108,10 @@ class ActionBroker:
             "find_files": self._find_files,
             "biggest_files": self._biggest_files,
         }
+        if request.name == "lexos_luminosite":
+            return self._lexos_luminosite(request.arguments, execute=execute)
+        if request.name == "lexos_capture":
+            return self._lexos_capture(request.arguments, execute=execute)
         if request.name == "open_folder":
             return self._open_folder(request.arguments, execute=execute)
         if request.name == "organize_downloads":
@@ -249,6 +261,29 @@ class ActionBroker:
         if error:
             return ActionResult(False, error)
         return ActionResult(True, f"Dossier ouvert : {folder}.", {"opened": folder.name})
+
+    def _lexos_luminosite(self, arguments: dict[str, Any], execute: bool | None = None) -> ActionResult:
+        niveau = arguments.get("niveau")
+        if isinstance(niveau, bool) or not isinstance(niveau, int):
+            return ActionResult(False, "Donne un niveau de luminosité en pourcentage, par exemple 60.")
+        if not 10 <= niveau <= 100:
+            return ActionResult.refusal(
+                "Luminosité refusée : entre 10 et 100 % seulement (en dessous, l'écran devient noir)."
+            )
+        if not self._execution_allowed(execute):
+            return ActionResult(True, f"Simulation : luminosité à {niveau} %. Ajoute --execute pour l'appliquer.", {"simulated": True})
+        error = self.lexos_runner(["lexos-brightness", str(niveau)])
+        if error:
+            return ActionResult(False, error)
+        return ActionResult(True, f"Luminosité réglée à {niveau} %.", {"niveau": niveau})
+
+    def _lexos_capture(self, arguments: dict[str, Any], execute: bool | None = None) -> ActionResult:
+        if not self._execution_allowed(execute):
+            return ActionResult(True, "Simulation : capture de tout l'écran. Ajoute --execute pour la prendre.", {"simulated": True})
+        error = self.lexos_runner(["lexos-capture"])
+        if error:
+            return ActionResult(False, error)
+        return ActionResult(True, "Capture d'écran prise : elle est dans tes images (lexos-capture dossier).", {"captured": True})
 
     def _execution_allowed(self, execute: bool | None) -> bool:
         return self.execute if execute is None else execute

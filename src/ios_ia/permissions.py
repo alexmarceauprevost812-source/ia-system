@@ -36,11 +36,15 @@ DEFAULT_PERMISSIONS = {
     "biggest_files": Permission.ALLOW,
     # Ouvrir un dossier personnel connu : confirmation, comme une application.
     "open_folder": Permission.CONFIRM,
+    # LexOS : luminosité (10 à 100 %) et capture d'écran, sans danger et réversibles.
+    "lexos_luminosite": Permission.ALLOW,
+    "lexos_capture": Permission.ALLOW,
 }
 
 # Actions qui touchent au système : simulées tant que --execute n'est pas activé.
 SIDE_EFFECT_ACTIONS = frozenset(
-    {"open_application", "set_wallpaper", "organize_downloads", "undo_organize", "open_folder"}
+    {"open_application", "set_wallpaper", "organize_downloads", "undo_organize", "open_folder",
+     "lexos_luminosite", "lexos_capture"}
 )
 
 

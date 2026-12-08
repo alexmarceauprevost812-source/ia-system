@@ -29,7 +29,9 @@ Actions disponibles :
 - respond : répondre à une question ou converser.
   arguments : {"message": "réponse en français"}
 - open_application : ouvrir une application autorisée.
-  arguments : {"name": "firefox", "code", "gedit" ou "kate"}
+  arguments : {"name": un nom parmi firefox, code, edge, notepad, explorer, gedit, kate,
+              parametres, moniteur, musique, boutique, terminal}
+  (le service refuse les applications absentes du système courant)
 - list_files : lister un dossier situé dans le dossier de travail.
   arguments : {"path": "."}
 - show_settings : afficher la configuration non sensible.
@@ -48,6 +50,10 @@ Actions disponibles :
 - find_files : chercher un fichier par son nom dans les dossiers personnels.
   arguments : {"query": "mots du nom, ex. facture hydro"}
 - biggest_files : montrer les plus gros fichiers (ce qui prend de la place).
+  arguments : {}
+- lexos_luminosite : régler la luminosité de l'écran (LexOS).
+  arguments : {"niveau": nombre entier de 10 à 100}
+- lexos_capture : prendre une capture de tout l'écran (LexOS).
   arguments : {}
 - open_folder : ouvrir un dossier personnel.
   arguments : {"name": "telechargements", "documents", "images", "bureau", "videos" ou "musique"}
@@ -320,6 +326,18 @@ class RuleBasedPlanner:
         )
         if folder_match:
             return ActionRequest("open_folder", {"name": folder_match.group(1)})
+        light_match = re.search(r"luminosite\D*(\d{1,3})", normalized)
+        if light_match:
+            return ActionRequest("lexos_luminosite", {"niveau": int(light_match.group(1))})
+        if re.search(r"capture d.?ecran|screenshot", normalized):
+            return ActionRequest("lexos_capture")
+        lexos_app = re.search(
+            r"\b(?:ouvre|ouvrir|lance|lancer)\b.*?\b(parametres|reglages|moniteur|musique|boutique|terminal)\b",
+            normalized,
+        )
+        if lexos_app:
+            name = {"reglages": "parametres"}.get(lexos_app.group(1), lexos_app.group(1))
+            return ActionRequest("open_application", {"name": name})
         if re.search(r"prend\w* (de |toute )?la place|plus gros fichiers|gros fichiers|manque de place|plus de place", normalized):
             return ActionRequest("biggest_files")
         find_match = re.search(r"\b(?:trouve|trouver|cherche|chercher|ou est|ou sont)\b(.+)", normalized)

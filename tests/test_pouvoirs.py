@@ -245,3 +245,46 @@ class PersonalFolderTests(unittest.TestCase):
     def test_uptime_advice(self):
         text = " ".join(diagnose(fake_status(uptime_days=9.0)))
         self.assertIn("9 jours", text)
+
+
+class LexosCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.broker = ActionBroker(execute=True, system="linux",
+                                   lexos_runner=lambda argv: self.calls.append(argv) or None)
+        self.service = SystemService(broker=self.broker)
+
+    def test_brightness_in_safe_range(self):
+        result = self.service.dispatch(ActionRequest("lexos_luminosite", {"niveau": 60}))
+        self.assertTrue(result.ok)
+        self.assertEqual(self.calls, [["lexos-brightness", "60"]])
+
+    def test_brightness_never_black_screen_or_weird_values(self):
+        for value in (0, 5, 101, -10, "60; rm -rf ~", True, 50.5):
+            result = self.service.dispatch(ActionRequest("lexos_luminosite", {"niveau": value}))
+            self.assertFalse(result.ok, value)
+        self.assertEqual(self.calls, [])
+
+    def test_capture(self):
+        self.assertTrue(self.service.dispatch(ActionRequest("lexos_capture")).ok)
+        self.assertEqual(self.calls, [["lexos-capture"]])
+
+    def test_simulated_without_execute(self):
+        service = SystemService(broker=ActionBroker(execute=False, lexos_runner=lambda a: self.calls.append(a)))
+        self.assertTrue(service.dispatch(ActionRequest("lexos_capture")).data["simulated"])
+        self.assertEqual(self.calls, [])
+
+    def test_runner_refuses_anything_off_the_list(self):
+        from ios_ia.pouvoirs import run_lexos_command
+
+        self.assertEqual(run_lexos_command(["rm", "-rf", "/"]), "Commande LexOS refusée.")
+
+    def test_lexos_apps_are_known_on_linux(self):
+        self.assertEqual(self.broker.allowed_applications["parametres"], "lexos-settings")
+
+    def test_rules(self):
+        planner = RuleBasedPlanner()
+        self.assertEqual(planner.plan("mets la luminosité à 40"), ActionRequest("lexos_luminosite", {"niveau": 40}))
+        self.assertEqual(planner.plan("prends une capture d'écran").name, "lexos_capture")
+        self.assertEqual(planner.plan("Ouvre les paramètres"), ActionRequest("open_application", {"name": "parametres"}))
+        self.assertEqual(planner.plan("Ouvre Firefox"), ActionRequest("open_application", {"name": "firefox"}))

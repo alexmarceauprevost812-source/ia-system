@@ -435,3 +435,28 @@ def open_folder(path: Path) -> str | None:
         return None
     except OSError as exc:
         return f"Impossible d'ouvrir le dossier : {exc}"
+
+
+# --- 4. Commandes de LexOS Pro ---------------------------------------------
+
+LEXOS_COMMANDS = {"lexos-brightness", "lexos-capture"}
+
+
+def run_lexos_command(argv: list[str]) -> str | None:
+    """Lance une commande LexOS de la liste fixe. Retourne None si c'est réussi."""
+
+    if not argv or argv[0] not in LEXOS_COMMANDS:
+        return "Commande LexOS refusée."
+    executable = shutil.which(argv[0])
+    if executable is None:
+        return "Cette commande n'existe que dans LexOS Pro (introuvable sur ce système)."
+    try:
+        completed = subprocess.run(
+            [executable, *argv[1:]], capture_output=True, text=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"LexOS a refusé la commande : {exc}"
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()[:150]
+        return "LexOS a refusé la commande" + (f" : {detail}" if detail else ".")
+    return None

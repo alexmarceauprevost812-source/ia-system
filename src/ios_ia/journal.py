@@ -39,6 +39,8 @@ def safe_arguments(action: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if action == "set_theme":
         theme = arguments.get("theme")
         return {"theme": theme[:40]} if isinstance(theme, str) else {}
+    if action == "lexos_luminosite" and isinstance(arguments.get("niveau"), int):
+        return {"niveau": arguments["niveau"]}
     if action == "open_folder" and isinstance(arguments.get("name"), str):
         return {"name": arguments["name"][:40]}
     # find_files : la recherche ressemble à une conversation, elle n'est pas gardée.
