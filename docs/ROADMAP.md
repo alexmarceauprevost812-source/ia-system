@@ -8,7 +8,8 @@ Cette feuille de route décrit des jalons techniques, pas des dates promises.
 - [x] Protocole JSON entre l’IA et le système.
 - [x] Courtier d’actions avec permissions limitées.
 - [x] Simulation par défaut des ouvertures d’applications.
-- [x] Tests unitaires et intégration continue.
+- [x] Tests unitaires automatisés.
+- [ ] Intégration continue GitHub Actions.
 - [ ] Documentation d’installation vérifiée sur plusieurs distributions Linux.
 
 ## 0.2 — Interface de démonstration
