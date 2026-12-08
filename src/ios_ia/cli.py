@@ -70,6 +70,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="avec --installer-bureau : lancer ios-ia à l'ouverture de la session",
     )
     parser.add_argument(
+        "--ilot",
+        action="store_true",
+        help="avec --installer-bureau : la pastille ios-ia en haut au centre de l'écran, à chaque session",
+    )
+    parser.add_argument(
         "--desinstaller-bureau",
         action="store_true",
         help="Linux : retirer ios-ia du menu, du dock et du démarrage",
@@ -148,6 +153,10 @@ def main(argv: list[str] | None = None) -> int:
         print("Tu peux maintenant l'épingler à ton dock.")
         if args.demarrage_auto:
             print("Il va aussi s'ouvrir tout seul à chaque démarrage de ta session.")
+        if getattr(args, "ilot", False):
+            bureau.install_ilot()
+            print("La pastille ios-ia apparaîtra en haut au centre de l'écran à chaque session.")
+            print("Pour la voir tout de suite : ios-ia-gui --ilot &")
         return 0
     if args.maj_permissions:
         from .permissions import DEFAULT_PERMISSIONS, PermissionPolicy

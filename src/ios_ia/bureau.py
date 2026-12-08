@@ -15,6 +15,7 @@ from pathlib import Path
 
 ICONES = Path(__file__).with_name("icones")
 NOM = "ios-ia.desktop"
+NOM_ILOT = "ios-ia-ilot.desktop"
 
 
 def _data_home() -> Path:
@@ -40,6 +41,29 @@ def desktop_entry(python: str | None = None) -> str:
         "Keywords=IA;assistant;système;Claude;Ollama;\n"
         "StartupWMClass=ios-ia\n"
     )
+
+
+def ilot_entry(python: str | None = None) -> str:
+    """La pastille ios-ia en haut au centre, lancée à l'ouverture de la session."""
+    python = python or sys.executable
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=ios-ia (îlot)\n"
+        "Comment=La pastille ios-ia en haut de l'écran, sur tous les bureaux\n"
+        f"Exec={python} -m ios_ia.gui --provider hybride --ilot\n"
+        "Icon=ios-ia\n"
+        "Terminal=false\n"
+        "NoDisplay=true\n"
+        "X-GNOME-Autostart-Delay=4\n"
+    )
+
+
+def install_ilot() -> Path:
+    auto = _config_home() / "autostart" / NOM_ILOT
+    auto.parent.mkdir(parents=True, exist_ok=True)
+    auto.write_text(ilot_entry(), encoding="utf-8")
+    return auto
 
 
 def install(autostart: bool = False) -> list[Path]:
@@ -68,6 +92,7 @@ def uninstall() -> list[Path]:
     for path in (
         _data_home() / "applications" / NOM,
         _config_home() / "autostart" / NOM,
+        _config_home() / "autostart" / NOM_ILOT,
         _data_home() / "icons" / "hicolor" / "256x256" / "apps" / "ios-ia.png",
         _data_home() / "icons" / "hicolor" / "512x512" / "apps" / "ios-ia.png",
     ):

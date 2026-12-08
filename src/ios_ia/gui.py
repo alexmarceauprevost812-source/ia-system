@@ -1134,7 +1134,10 @@ class IosIAGui:
             if item[0] == "result":
                 self._finish(item[1], item[2])
             elif item[0] == "remote_question":
-                self.bring_to_front()
+                if getattr(self, "island", None) is not None:
+                    self.island.expand()
+                else:
+                    self.bring_to_front()
                 if item[1]:
                     if self.pending:
                         self.append_message("system", "Je finis ma réponse, puis repose-moi ta question.")
@@ -1772,6 +1775,232 @@ class AgendaWindow:
         self.refresh()
 
 
+def ease_out(t: float) -> float:
+    """Départ rapide, arrivée douce (cubique) : l'îlot s'ouvre « fluidement »."""
+    t = max(0.0, min(1.0, t))
+    return 1 - (1 - t) ** 3
+
+
+class IaIsland:
+    """L'îlot ios-ia : une pastille en haut au centre de l'écran, sur tous les bureaux.
+
+    Au repos : une petite pastille « ✦ ios-ia » qui respire. Un clic : elle s'élargit
+    en douceur, le titre s'écrit, la zone pour écrire apparaît ; la réponse se
+    construit sous la question. Échap ou un clic sur la pastille la referme.
+    """
+
+    SMALL = (196, 40)
+    WIDE = 760
+    TOP = 10
+    BG = "#0B0806"
+    ANIM_MS = 240
+    FRAME_MS = 15
+
+    def __init__(self, app: IosIAGui, standalone: bool = False) -> None:
+        self.app, self.standalone = app, standalone
+        self.window = tk.Toplevel(app.root)
+        self.window.overrideredirect(True)      # hors du gestionnaire : visible sur TOUS les bureaux
+        self.window.attributes("-topmost", True)
+        self.window.configure(bg=self.BG)
+        try:
+            self.window.attributes("-transparentcolor", "#010101")   # Windows : coins vraiment ronds
+            self.window.configure(bg="#010101")
+        except tk.TclError:
+            pass
+        self.canvas = tk.Canvas(self.window, bg=self.window.cget("bg"), highlightthickness=0, bd=0)
+        self.canvas.pack(fill="both", expand=True)
+        self.entry = tk.Entry(self.canvas, bg=self.BG, fg=COLORS["accent_light"], relief="flat",
+                              insertbackground=COLORS["accent"], font=(FONT, 15))
+        self.entry.bind("<Return>", self._send)
+        self.entry.bind("<Escape>", lambda e: self.collapse())
+        self.window.bind("<Escape>", lambda e: self.collapse())
+        self.canvas.bind("<Button-1>", self._click)
+        self.expanded = False
+        self.size = list(self.SMALL)
+        self.title_text = ""
+        self.answer_text = ""
+        self.answer_kind = "system"
+        self.pulse = 0
+        self._job = None
+        self._watch_len = len(app.history)
+        self.screen_w = self.window.winfo_screenwidth()
+        self._apply_geometry()
+        self.draw()
+        self._breathe()
+        self._watch()
+
+    # --- Géométrie et animation ---------------------------------------------------
+
+    def _apply_geometry(self) -> None:
+        w, h = (int(v) for v in self.size)
+        self.window.geometry(f"{w}x{h}+{(self.screen_w - w) // 2}+{self.TOP}")
+
+    def _animate_to(self, width: int, height: int, then=None) -> None:
+        if self._job is not None:
+            self.window.after_cancel(self._job)
+        start, goal = list(self.size), (width, height)
+        steps = max(1, self.ANIM_MS // self.FRAME_MS)
+
+        def frame(i: int = 1) -> None:
+            k = ease_out(i / steps)
+            self.size = [start[0] + (goal[0] - start[0]) * k, start[1] + (goal[1] - start[1]) * k]
+            self._apply_geometry()
+            self.draw()
+            if i < steps:
+                self._job = self.window.after(self.FRAME_MS, frame, i + 1)
+            else:
+                self._job = None
+                if then:
+                    then()
+
+        frame()
+
+    # --- Dessin -------------------------------------------------------------------------
+
+    def draw(self) -> None:
+        c = self.canvas
+        c.delete("all")
+        w, h = int(self.size[0]), int(self.size[1])
+        glow = ("#FF7A00", "#FF8F2A", "#FFA54F", "#FF8F2A")[self.pulse % 4] if not self.app.pending else "#FFB25B"
+        round_rect(c, 1, 1, w - 2, h - 2, min(20, h // 2), fill=self.BG, outline=glow, width=2)
+        c.create_oval(14, 11, 32, 29, fill=COLORS["accent"], outline="")
+        c.create_text(23, 20, text="ia", fill="#160B02", font=(FONT, 8, "bold"))
+        label = "ios-ia" + ("  ···"[: 3 + self.pulse % 3] if self.app.pending else "")
+        c.create_text(42, 20, text=label, anchor="w", fill=COLORS["accent_light"], font=(FONT, 11, "bold"))
+        if not self.expanded:
+            c.create_text(w - 16, 20, text="✦", anchor="e", fill=glow, font=("DejaVu Sans", 11))
+            c.itemconfigure("entry", state="hidden")
+            return
+        if self.title_text:
+            c.create_text(118, 20, text=self.title_text, anchor="w", fill=COLORS["muted"], font=(FONT, 10))
+        c.create_text(w - 16, 20, text="Échap ✕", anchor="e", fill=COLORS["muted"], font=(FONT, 8))
+        if h >= 96:
+            round_rect(c, 14, 42, w - 14, 84, 14, fill="#140D07", outline=COLORS["border"], width=1)
+            if not c.find_withtag("entry"):
+                c.create_window(30, 63, window=self.entry, anchor="w", width=w - 60, height=30, tags="entry")
+            else:
+                c.coords("entry", 30, 63)
+                c.itemconfigure("entry", width=w - 60)
+        if self.answer_text and h > 110:
+            fill, border, color = bubble_colors(self.answer_kind)
+            c.create_text(22, 100, text=self.answer_text, anchor="nw", width=w - 44,
+                          fill=COLORS["text"] if self.answer_kind != "error" else color, font=(FONT, 11))
+            c.create_text(w - 16, h - 12, text="Ouvrir la fenêtre ios-ia ↗", anchor="e",
+                          fill=COLORS["accent"], font=(FONT, 8, "underline"), tags="open-full")
+            c.tag_bind("open-full", "<Button-1>", lambda e: self._open_full())
+
+    def _breathe(self) -> None:
+        """La pastille « respire » doucement : on voit qu'ios-ia est là."""
+        try:
+            self.pulse += 1
+            if not self._job:
+                self.draw()
+            if not self.expanded:
+                self.window.attributes("-topmost", True)
+                self.window.lift()
+            self.window.after(450, self._breathe)
+        except tk.TclError:
+            pass
+
+    # --- Ouverture, écriture, réponse -------------------------------------------------
+
+    def _click(self, event) -> None:
+        if event.y <= 40 and (not self.expanded or event.x < 110 or event.x > self.size[0] - 80):
+            self.collapse() if self.expanded else self.expand()
+
+    def expand(self) -> None:
+        if self.expanded:
+            return
+        self.expanded = True
+        self.title_text = ""
+        self._animate_to(self.WIDE, 96, then=self._write_title)
+
+    def _write_title(self) -> None:
+        """Le titre s'écrit, puis la zone d'écriture reçoit le curseur."""
+        title = "Qu'est-ce que je peux faire pour toi ?"
+        steps = typing_steps(title, max_seconds=0.45)
+
+        def step(i: int = 0) -> None:
+            if not self.expanded:
+                return
+            self.title_text = title[: steps[i]]
+            self.draw()
+            if i + 1 < len(steps):
+                self.window.after(16, step, i + 1)
+
+        step()
+        self.window.focus_force()
+        self.entry.focus_force()
+
+    def collapse(self) -> None:
+        if not self.expanded:
+            return
+        self.expanded = False
+        self.answer_text = ""
+        self.canvas.delete("entry")
+        self._animate_to(*self.SMALL)
+        if self.standalone is False:
+            return
+
+    def _send(self, _event=None) -> None:
+        text = self.entry.get().strip()
+        if not text or self.app.pending:
+            return
+        self.entry.delete(0, "end")
+        self._watch_len = len(self.app.history) + 1
+        self._typing = getattr(self, "_typing", 0) + 1
+        self.answer_kind, self.answer_text = "system", "Je m'en occupe…"
+        self._grow_for_answer()
+        self.app.ask(text)
+
+    def _grow_for_answer(self) -> None:
+        self.canvas.update_idletasks()
+        probe = self.canvas.create_text(0, -2000, text=self.answer_text, anchor="nw", width=self.WIDE - 44,
+                                        font=(FONT, 11))
+        x1, y1, x2, y2 = self.canvas.bbox(probe)
+        self.canvas.delete(probe)
+        height = min(int(self.window.winfo_screenheight() * 0.6), 100 + (y2 - y1) + 36)
+        self._animate_to(self.WIDE, max(150, height))
+
+    def _watch(self) -> None:
+        """La réponse se construit sous la question, comme si elle s'écrivait."""
+        try:
+            if len(self.app.history) > self._watch_len:
+                kind, _title, message = self.app.history[-1]
+                self._watch_len = len(self.app.history)
+                if not self.expanded:
+                    self.expand()
+                self.answer_kind = kind
+                full = message if len(message) < 900 else message[:900] + "…"
+                self.answer_text = full
+                self._grow_for_answer()
+                steps = typing_steps(full, max_seconds=0.8)
+                self._typing = getattr(self, "_typing", 0) + 1
+                ticket = self._typing
+
+                def step(i: int = 0) -> None:
+                    if ticket != self._typing or not self.expanded:
+                        return          # une nouvelle réponse (ou l'îlot refermé) prend la place
+                    self.answer_text = full[: steps[i]]
+                    if not self._job:
+                        self.draw()
+                    if i + 1 < len(steps):
+                        self.window.after(16, step, i + 1)
+                    else:
+                        self.answer_text = full
+                        self.draw()
+
+                self.window.after(self.ANIM_MS, step)
+            self.window.after(150, self._watch)
+        except tk.TclError:
+            pass
+
+    def _open_full(self) -> None:
+        self.collapse()
+        self.app.root.deiconify()
+        self.app.bring_to_front()
+
+
 class CenterBar:
     """Barre en haut du bureau, centrée, pour parler à ios-ia comme à une recherche."""
 
@@ -1890,11 +2119,16 @@ def main(argv: list[str] | None = None) -> int:
         prefs = load_interface_prefs()
         prefs["mode"] = "bureau"
         save_interface_prefs(prefs)
-    app = IosIAGui(root, agent, mode="fenetre" if args.question is not None and not args.bureau else None)
+    app = IosIAGui(root, agent, mode="fenetre" if (args.question is not None or args.ilot)
+                   and not args.bureau else None)
     instance.listen(lambda question: app.ui_queue.put(("remote_question", question)))
     if args.question:
         root.after(600, lambda: app.ui_queue.put(("remote_question", args.question)))
-    if args.barre:
+    if args.ilot:
+        root.withdraw()
+        root.protocol("WM_DELETE_WINDOW", root.withdraw)   # fermer la fenêtre garde l'îlot
+        app.island = IaIsland(app, standalone=True)
+    elif args.barre:
         root.withdraw()
         CenterBar(app, standalone=True)
     root.mainloop()
