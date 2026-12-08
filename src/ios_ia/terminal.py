@@ -231,7 +231,7 @@ class TerminalIA:
             self.output_fn(self.palette.muted("Nouvelle conversation : le contexte a été effacé."))
         elif command == "/mode":
             self._show_mode()
-        elif command == "/themes":
+        elif command in {"/themes", "/theme"}:
             current = self.palette.theme
             for name in THEMES:
                 preview = Palette(self.palette.enabled, name).accent(f"■ {name}")
