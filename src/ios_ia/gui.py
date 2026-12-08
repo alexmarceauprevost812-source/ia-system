@@ -341,6 +341,7 @@ class IosIAGui:
         self.open_windows: list[dict] = []
         self.edge = self.fav = None
         self.stats_text = "Mesure du système…"
+        self.alerts = pouvoirs.AlertWatcher()
         threading.Thread(target=self._stats_worker, daemon=True).start()
         self.root.title("ios-ia — Bureau IA")
         self.root.geometry("1240x800")
@@ -380,6 +381,16 @@ class IosIAGui:
         self.set_brain(brain_from_agent(self.agent))
         self.refresh_journal()
         self._show_mode()
+
+    def show_alert(self, alert: dict) -> None:
+        """ios-ia te prévient : un message doux et une action PROPOSÉE (jamais faite seule)."""
+        island = getattr(self, "island", None)
+        if island is not None:
+            island.alert(alert)
+            return
+        self.set_chat(True)
+        self.append_message("system", f"⚠ {alert['message']}\n→ Clique « {alert['label']} » "
+                                      "dans les pouvoirs, ou demande-le-moi.")
 
     def bring_to_front(self) -> None:
         try:
@@ -474,11 +485,16 @@ class IosIAGui:
         import time
 
         while not self.closed:
+            stats = {}
             try:
-                text = pouvoirs.format_quick_stats(pouvoirs.quick_stats())
+                stats = pouvoirs.quick_stats()
+                text = pouvoirs.format_quick_stats(stats)
             except Exception:  # noqa: BLE001 - psutil absent : on n'affiche rien
                 text = ""
             self.ui_queue.put(("stats", text))
+            if stats:
+                for alert in self.alerts.check(stats):
+                    self.ui_queue.put(("alert", alert))
             if self.mode == "bureau":
                 try:
                     self.ui_queue.put(("windows", lanceur.open_windows()))
@@ -1156,6 +1172,8 @@ class IosIAGui:
                             self._place_edge(self.desk.winfo_width(), self.desk.winfo_height())
                         except tk.TclError:
                             pass
+            elif item[0] == "alert":
+                self.show_alert(item[1])
             elif item[0] == "stats":
                 self.stats_text = item[1]
                 for canvas in (getattr(self, "desk", None), getattr(self, "hero", None)):
@@ -1862,6 +1880,7 @@ class IaIsland:
         self.answer_kind = "system"
         self.pulse = 0
         self._job = None
+        self.pending_alert: dict | None = None
         self._watch_len = len(app.history)
         self.screen_w = self.window.winfo_screenwidth()
         self._apply_geometry()
@@ -1945,13 +1964,16 @@ class IaIsland:
         c.delete("all")
         w, h = int(self.size[0]), int(self.size[1])
         glow = ("#FF7A00", "#FF8F2A", "#FFA54F", "#FF8F2A")[self.pulse % 4] if not self.app.pending else "#FFB25B"
+        if self.pending_alert and not self.expanded:
+            glow = ("#FF3B30", "#FF7A00")[self.pulse % 2]      # il y a quelque chose à te dire
         round_rect(c, 1, 1, w - 2, h - 2, min(20, h // 2), fill=self.BG, outline=glow, width=2)
         c.create_oval(14, 11, 32, 29, fill=COLORS["accent"], outline="")
         c.create_text(23, 20, text="ia", fill="#160B02", font=(FONT, 8, "bold"))
         label = "ios-ia" + ("  ···"[: 3 + self.pulse % 3] if self.app.pending else "")
         c.create_text(42, 20, text=label, anchor="w", fill=COLORS["accent_light"], font=(FONT, 11, "bold"))
         if not self.expanded:
-            c.create_text(w - 16, 20, text="✦", anchor="e", fill=glow, font=("DejaVu Sans", 11))
+            c.create_text(w - 16, 20, text="!" if self.pending_alert else "✦", anchor="e", fill=glow,
+                          font=("DejaVu Sans", 12, "bold"))
             c.itemconfigure("entry", state="hidden")
             return
         if self.title_text:
@@ -1968,6 +1990,10 @@ class IaIsland:
             fill, border, color = bubble_colors(self.answer_kind)
             c.create_text(22, 100, text=self.answer_text, anchor="nw", width=w - 44,
                           fill=COLORS["text"] if self.answer_kind != "error" else color, font=(FONT, 11))
+            if self.pending_alert and self.answer_text == self.pending_alert["message"]:
+                c.create_text(22, h - 12, text=f"→ {self.pending_alert['label']}", anchor="w",
+                              fill=COLORS["accent"], font=(FONT, 10, "bold underline"), tags="alert-action")
+                c.tag_bind("alert-action", "<Button-1>", lambda e: self._alert_action())
             c.create_text(w - 16, h - 12, text="Ouvrir la fenêtre ios-ia ↗", anchor="e",
                           fill=COLORS["accent"], font=(FONT, 8, "underline"), tags="open-full")
             c.tag_bind("open-full", "<Button-1>", lambda e: self._open_full())
@@ -1991,11 +2017,26 @@ class IaIsland:
         if event.y <= 40 and (not self.expanded or event.x < 110 or event.x > self.size[0] - 80):
             self.collapse() if self.expanded else self.expand()
 
+    def alert(self, alert: dict) -> None:
+        """La pastille clignote doucement en rouge : un clic montre le message."""
+        self.pending_alert = alert
+        self.draw()
+
+    def _alert_action(self) -> None:
+        alert, self.pending_alert = self.pending_alert, None
+        if alert:
+            self._watch_len = len(self.app.history) + 1
+            self.app.run_action(alert["action"], {}, alert["label"])
+
     def expand(self) -> None:
         if self.expanded:
             return
         self.expanded = True
         self.title_text = ""
+        if self.pending_alert:
+            self.answer_kind, self.answer_text = "system", self.pending_alert["message"]
+            self._animate_to(self.WIDE, 160, then=self._write_title)
+            return
         self._animate_to(self.WIDE, 96, then=self._write_title)
 
     def _write_title(self) -> None:
@@ -2019,6 +2060,7 @@ class IaIsland:
         if not self.expanded:
             return
         self.expanded = False
+        self.pending_alert = None           # vue : on n'insiste pas
         self.answer_text = ""
         self.canvas.delete("entry")
         self._animate_to(*self.SMALL)

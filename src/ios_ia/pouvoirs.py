@@ -613,3 +613,55 @@ def format_quick_stats(stats: dict[str, Any]) -> str:
     if stats.get("gpu_temp") is not None:
         parts.append(f"Carte graphique {stats['gpu_temp']:.0f} °C")
     return "   ·   ".join(parts)
+
+
+# --- 6. ios-ia te prévient (alertes douces, jamais d'action toute seule) -------
+
+ALERT_RULES = (
+    # (clé, test, message, action proposée, libellé de l'action)
+    ("disque", lambda s: s.get("disk_free_gb", 999) < 10,
+     "Ton disque est presque plein ({disk_free_gb:.0f} Go libres).", "biggest_files", "Voir les plus gros fichiers"),
+    ("memoire", lambda s: s.get("memory", 0) >= 92,
+     "Ta mémoire est presque pleine ({memory:.0f} %).", "system_status", "Voir ce qui prend de la place"),
+    ("gpu", lambda s: (s.get("gpu_temp") or 0) >= 85,
+     "Ta carte graphique est très chaude ({gpu_temp:.0f} °C).", "system_status", "Voir l'état de l'ordi"),
+    ("cpu-chaud", lambda s: (s.get("cpu_temp") or 0) >= 90,
+     "Ton processeur est très chaud ({cpu_temp:.0f} °C).", "system_status", "Voir l'état de l'ordi"),
+)
+
+
+class AlertWatcher:
+    """Décide quand prévenir, sans jamais répéter la même alerte trop souvent.
+
+    Une alerte ne fait RIEN toute seule : elle propose une action, que la
+    personne choisit (et qui passe par ses permissions, comme toujours).
+    Le processeur à 100 % doit DURER (3 mesures de suite) avant d'alerter.
+    """
+
+    def __init__(self, cooldown_s: float = 30 * 60, clock=time.monotonic) -> None:
+        self.cooldown_s = cooldown_s
+        self.clock = clock
+        self.last: dict[str, float] = {}
+        self.busy = 0
+
+    def check(self, stats: dict[str, Any]) -> list[dict[str, str]]:
+        found = []
+        self.busy = self.busy + 1 if stats.get("cpu", 0) >= 95 else 0
+        rules = list(ALERT_RULES)
+        if self.busy >= 3:
+            rules.append(("cpu", lambda s: True, "Ton processeur travaille à fond depuis un moment.",
+                          "system_status", "Voir ce qui le ralentit"))
+        now = self.clock()
+        for key, test, message, action, label in rules:
+            try:
+                active = test(stats)
+            except (TypeError, ValueError):
+                active = False
+            if not active:
+                continue
+            if now - self.last.get(key, -1e12) < self.cooldown_s:
+                continue
+            self.last[key] = now
+            found.append({"key": key, "message": message.format(**{k: v or 0 for k, v in stats.items()}),
+                          "action": action, "label": label})
+        return found
