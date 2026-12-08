@@ -1,0 +1,50 @@
+# Architecture
+
+## Objectif
+
+Construire par couches un environnement Linux dont l’IA locale est l’interface principale, tout en gardant des services système classiques, testables et indépendants du modèle.
+
+## Vue d’ensemble
+
+```mermaid
+flowchart TD
+    UI[Interface utilisateur] --> Agent[Orchestrateur IA]
+    Agent --> LLM[Ollama / modèle local]
+    Agent --> Broker[Courtier d’actions]
+    Broker --> Policy[Permissions et validation]
+    Policy --> Apps[Applications autorisées]
+    Policy --> Files[Fichiers confinés]
+    Policy --> Settings[Réglages]
+    Policy --> Audit[Journal d’audit futur]
+```
+
+## Composants actuels
+
+### Planificateur Ollama
+
+Le planificateur envoie la demande et le contrat d’actions au modèle local. Il attend uniquement un objet JSON et refuse les réponses mal formées. Aucune sortie du modèle n’est exécutée comme du code.
+
+### Moteur de secours
+
+Un interpréteur limité reconnaît quelques demandes simples lorsque le modèle n’est pas disponible. Il ne remplace pas l’IA et ne prétend pas comprendre une conversation générale.
+
+### Courtier d’actions
+
+Le courtier constitue la frontière de sécurité. Il expose des actions explicites :
+
+| Action | Effet | Exécution par défaut |
+| --- | --- | --- |
+| `respond` | Afficher une réponse | Immédiate |
+| `list_files` | Lire un dossier confiné | Immédiate |
+| `show_settings` | Afficher la configuration non sensible | Immédiate |
+| `open_application` | Ouvrir une application autorisée | Simulée |
+
+## Architecture système visée
+
+1. **Base Linux** : noyau, pilotes, gestion de paquets et mises à jour.
+2. **Services système** : fichiers, réseau, applications, notifications et réglages.
+3. **Service d’actions** : API stable, permissions et audit.
+4. **Orchestrateur IA** : mémoire limitée, outils autorisés et gestion du contexte.
+5. **Interface** : session graphique originale, panneau IA et centre de permissions.
+
+Le matériel mobile sera étudié seulement après la validation du prototype sur PC et dans une machine virtuelle.
