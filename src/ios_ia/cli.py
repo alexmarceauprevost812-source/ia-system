@@ -90,7 +90,11 @@ def main(argv: list[str] | None = None) -> int:
     text = " ".join(args.request).strip()
     if not text:
         parser.error("la demande ne peut pas être vide")
-    result = create_agent(args).handle(text)
+    agent = create_agent(args)
+    result = agent.handle(text)
+    used = getattr(agent.planner, "last_used", None)
+    if used and not result.warning:
+        print(f"[cerveau : {used}]", file=sys.stderr)
     if result.warning:
         print(f"Avertissement IA : {result.warning}", file=sys.stderr)
     print(result.message)
