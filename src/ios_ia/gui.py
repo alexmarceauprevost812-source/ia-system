@@ -1214,9 +1214,7 @@ class IosIAGui:
             elif item[0] == "remote_question":
                 if getattr(self, "island", None) is not None:
                     self.island.expand()
-                    self.island.window.lift()
-                    self.island.window.focus_force()
-                    self.island.entry.focus_force()
+                    self.island.bring_front()
                 else:
                     self.bring_to_front()
                 if item[1] and item[1] != instance.OPEN:
@@ -1939,6 +1937,10 @@ class IaIsland:
         self.entry.bind("<Escape>", lambda e: self.collapse())
         self.window.bind("<Escape>", lambda e: self.collapse())
         self.canvas.bind("<Button-1>", self._click)
+        # Copier-coller à la souris (ALEX, 8 déc.) : clic droit sur la zone d'écriture
+        # ou sur la réponse.
+        self.entry.bind("<Button-3>", self._entry_menu)
+        self.canvas.bind("<Button-3>", self._answer_menu)
         self.expanded = False
         self.size = list(self.SMALL)
         self.title_text = ""
@@ -1979,6 +1981,78 @@ class IaIsland:
         "    win.change_property(a('_NET_WM_DESKTOP'), a('CARDINAL'), 32, [0xFFFFFFFF])\n"
         "d.flush()\n"
     )
+
+    def _menu(self):
+        return tk.Menu(self.window, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
+                       activebackground=COLORS["accent"], activeforeground="#160B02")
+
+    def _entry_menu(self, event) -> None:
+        menu = self._menu()
+        for label, sequence in (("Couper", "<<Cut>>"), ("Copier", "<<Copy>>"), ("Coller", "<<Paste>>")):
+            menu.add_command(label=label, command=lambda s=sequence: self.entry.event_generate(s))
+        menu.add_separator()
+        menu.add_command(label="Tout sélectionner",
+                         command=lambda: (self.entry.select_range(0, "end"), self.entry.icursor("end")))
+        menu.add_command(label="Coller et envoyer", command=self._paste_and_send)
+        self.entry.focus_force()
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _paste_and_send(self) -> None:
+        try:
+            text = self.window.clipboard_get()
+        except tk.TclError:
+            return
+        self.entry.delete(0, "end")
+        self.entry.insert(0, text.strip().replace("\n", " ")[:2000])
+        self._send()
+
+    def _answer_menu(self, event) -> None:
+        if not self.answer_text:
+            return
+        menu = self._menu()
+        menu.add_command(label="Copier la réponse", command=self._copy_answer)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _copy_answer(self) -> None:
+        self.window.clipboard_clear()
+        self.window.clipboard_append(self.answer_text)
+
+    def bring_front(self) -> None:
+        """Ctrl+Alt+I : la pastille passe PAR-DESSUS les applis, le temps de lui parler."""
+        self.front = True
+        try:
+            self.window.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        if self.in_desktop:
+            self._wm(["-b", "remove,below"], ["-b", "add,above"])
+        self.window.lift()
+        self.window.focus_force()
+        self.entry.focus_force()
+
+    def back_to_desktop(self) -> None:
+        """Refermée : elle retourne vivre sur le bureau, sous les fenêtres."""
+        if not getattr(self, "front", False):
+            return
+        self.front = False
+        try:
+            self.window.attributes("-topmost", False)
+        except tk.TclError:
+            pass
+        if self.in_desktop:
+            self._wm(["-b", "remove,above"], ["-b", "add,below"])
+
+    def _wm(self, *commands) -> None:
+        import shutil as _shutil
+        import subprocess as _subprocess
+
+        if not _shutil.which("wmctrl"):
+            return
+        for args in commands:
+            try:
+                _subprocess.run(["wmctrl", "-r", self.TITLE, *args], capture_output=True, timeout=3, check=False)
+            except (OSError, _subprocess.SubprocessError):
+                pass
 
     def _send_to_desktop_layer(self) -> None:
         """Sous les fenêtres des applis, sur tous les bureaux (wmctrl, ou python3-xlib)."""
@@ -2163,6 +2237,7 @@ class IaIsland:
         if not self.expanded:
             return
         self.expanded = False
+        self.back_to_desktop()
         self.pending_alert = None           # vue : on n'insiste pas
         self.answer_text = ""
         self.canvas.delete("entry")
@@ -2324,6 +2399,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.question is not None and instance.send_question(args.question):
         return 0
+    if getattr(args, "ilot", False) and os.name == "nt":
+        try:   # Windows : permettre à la pastille déjà ouverte de passer devant
+            import ctypes
+
+            ctypes.windll.user32.AllowSetForegroundWindow(-1)  # type: ignore[attr-defined]
+        except (OSError, AttributeError):
+            pass
     if getattr(args, "ilot", False) and instance.send_question(instance.OPEN):
         return 0          # la pastille roule déjà : Ctrl+Alt+I l'ouvre, sans en faire une 2e
     if args.request:
