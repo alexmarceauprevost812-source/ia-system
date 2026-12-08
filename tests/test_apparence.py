@@ -119,6 +119,17 @@ class WallpaperTests(unittest.TestCase):
         self.assertTrue(accepted.ok)
         self.assertEqual(applier.calls, [(self.root / "lac.png").resolve()])
 
+    def test_no_confirmation_prompt_for_an_action_that_would_be_refused(self):
+        asked = []
+        service = SystemService(broker=self.broker(execute=True, applier=FakeApplier()))
+        result = service.dispatch(
+            ActionRequest("set_wallpaper", {"path": "notes.txt"}),
+            confirm=lambda request: asked.append(request) or True,
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(asked, [])
+        self.assertEqual(result.data["status"], "refusee")
+
     def test_rules_understand_wallpaper_requests_offline(self):
         self.assertEqual(
             RuleBasedPlanner().plan("Change mon fond d'écran pour lac.png"),

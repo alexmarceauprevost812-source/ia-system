@@ -42,6 +42,11 @@ class SystemService:
             return self._finish(request, result, "simulation", brain)
 
         if permission == Permission.CONFIRM:
+            # Valider d'abord à blanc : on ne demande jamais « Autoriser ? »
+            # pour une action que le courtier refuserait de toute façon.
+            preview = self.broker.dispatch(request, execute=False)
+            if not preview.ok:
+                return self._finish(request, preview, "refusee", brain)
             if confirm is None:
                 result = ActionResult(
                     False,

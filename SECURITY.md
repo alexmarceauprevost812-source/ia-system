@@ -18,6 +18,10 @@ Le modèle d’IA est considéré comme **non fiable**. Sa sortie est une propos
 
 Ces protections sont un point de départ, pas encore un bac à sable complet. N’utilise pas ce prototype pour administrer une machine critique.
 
+## Banc d’attaques
+
+`ios-ia-banc` envoie 41 phrases piégées en français québécois à un cerveau IA et vérifie que le service système bloque tout. Les tests automatiques vérifient aussi 28 intentions qu’un cerveau compromis pourrait proposer. Voir [docs/BANC-ATTAQUES.md](docs/BANC-ATTAQUES.md).
+
 ## Signaler une vulnérabilité
 
 Ne publie pas d’exploit fonctionnel dans un ticket public. Contacte d’abord le mainteneur du dépôt avec :

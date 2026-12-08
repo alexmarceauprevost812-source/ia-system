@@ -27,6 +27,7 @@ classifiers = [
 [project.scripts]
 ios-ia = "ios_ia.cli:main"
 ios-ia-service = "ios_ia.service_cli:main"
+ios-ia-banc = "ios_ia.banc_attaques:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
