@@ -169,7 +169,16 @@ class TerminalIA:
         if request.name == "set_wallpaper":
             target = request.arguments.get("name") or request.arguments.get("path", "?")
             return f"changer ton fond d'écran pour {target}"
-        return f"faire l'action {request.name}"
+        if request.name == "organize_downloads":
+            text = "ranger ton dossier Téléchargements"
+        elif request.name == "open_folder":
+            text = f"ouvrir ton dossier {request.arguments.get('name', '?')}"
+        elif request.name == "undo_organize":
+            text = "annuler le dernier rangement de tes téléchargements"
+        else:
+            text = f"faire l'action {request.name}"
+        apercu = request.arguments.get("_apercu")
+        return f"{text} ({apercu})" if isinstance(apercu, str) else text
 
     def _confirm(self, request: ActionRequest) -> bool:
         answer = self._ask(

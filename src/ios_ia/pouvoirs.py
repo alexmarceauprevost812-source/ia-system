@@ -1,0 +1,434 @@
+"""Pouvoirs système d'ios-ia : diagnostic de l'ordinateur et rangement.
+
+Ces fonctions sont appelées seulement par le courtier d'actions, jamais par
+l'IA directement. Leurs résultats vont à l'utilisateur ; ils ne sont pas
+renvoyés au cerveau IA (noms de processus, noms de fichiers…).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .apparence import default_config_dir
+
+# --- 1. « Pourquoi mon ordi est lent ? » ------------------------------------
+
+
+def _gpu_status() -> dict[str, Any] | None:
+    """Lit la carte NVIDIA avec nvidia-smi, si elle est présente."""
+
+    nvidia_smi = shutil.which("nvidia-smi")
+    if not nvidia_smi:
+        return None
+    try:
+        completed = subprocess.run(
+            [
+                nvidia_smi,
+                "--query-gpu=name,utilization.gpu,memory.used,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        name, usage, used, total = [part.strip() for part in completed.stdout.splitlines()[0].split(",")]
+        return {
+            "name": name,
+            "percent": float(usage),
+            "memory_used_gb": float(used) / 1024,
+            "memory_total_gb": float(total) / 1024,
+        }
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
+def collect_status(top: int = 5) -> dict[str, Any]:
+    """Mesure l'état de l'ordinateur (lecture seulement)."""
+
+    import psutil
+
+    processes: dict[str, dict[str, float]] = {}
+    handles = list(psutil.process_iter(["name"]))
+    for proc in handles:
+        try:
+            proc.cpu_percent(None)
+        except (psutil.Error, OSError):
+            pass
+    cpu = psutil.cpu_percent(interval=0.6)
+    cores = psutil.cpu_count() or 1
+    for proc in handles:
+        try:
+            name = (proc.info.get("name") or "inconnu").removesuffix(".exe")
+            memory = proc.memory_info().rss
+            usage = proc.cpu_percent(None) / cores
+        except (psutil.Error, OSError):
+            continue
+        entry = processes.setdefault(name, {"memory_gb": 0.0, "cpu": 0.0})
+        entry["memory_gb"] += memory / 1024**3
+        entry["cpu"] += usage
+
+    memory = psutil.virtual_memory()
+    disk_root = Path.home().anchor or "/"
+    disk = psutil.disk_usage(disk_root)
+    by_memory = sorted(processes.items(), key=lambda item: item[1]["memory_gb"], reverse=True)
+    by_cpu = sorted(processes.items(), key=lambda item: item[1]["cpu"], reverse=True)
+    return {
+        "cpu_percent": cpu,
+        "memory_percent": memory.percent,
+        "memory_used_gb": (memory.total - memory.available) / 1024**3,
+        "memory_total_gb": memory.total / 1024**3,
+        "disk": disk_root,
+        "disk_free_gb": disk.free / 1024**3,
+        "disk_total_gb": disk.total / 1024**3,
+        "top_memory": [{"name": n, **v} for n, v in by_memory[:top]],
+        "top_cpu": [{"name": n, **v} for n, v in by_cpu[:top]],
+        "gpu": _gpu_status(),
+        "uptime_days": (time.time() - psutil.boot_time()) / 86400,
+    }
+
+
+def _go(value: float) -> str:
+    return f"{value:.1f}".replace(".", ",") + " Go"
+
+
+def diagnose(status: dict[str, Any]) -> list[str]:
+    """Explique en mots simples ce qui ralentit l'ordinateur."""
+
+    findings: list[str] = []
+    top_memory = status.get("top_memory") or []
+    top_cpu = status.get("top_cpu") or []
+    if status["memory_percent"] >= 85:
+        culprit = top_memory[0] if top_memory else None
+        detail = f" {culprit['name']} en prend le plus ({_go(culprit['memory_gb'])})." if culprit else ""
+        findings.append(
+            "Ta mémoire est presque pleine : c'est probablement ça qui ralentit." + detail
+        )
+    if status["cpu_percent"] >= 85:
+        culprit = top_cpu[0] if top_cpu else None
+        detail = f" C'est {culprit['name']} qui l'utilise le plus." if culprit else ""
+        findings.append("Ton processeur roule à fond." + detail)
+    free_ratio = status["disk_free_gb"] / max(status["disk_total_gb"], 1)
+    if status["disk_free_gb"] < 15 or free_ratio < 0.08:
+        findings.append(
+            "Ton disque est presque plein : Windows et Linux ralentissent quand il "
+            "reste peu de place. Vide tes téléchargements ou ta corbeille."
+        )
+    gpu = status.get("gpu")
+    if gpu and gpu["memory_used_gb"] >= 0.9 * gpu["memory_total_gb"]:
+        names = {item["name"].lower() for item in top_memory}
+        hint = (
+            " Un modèle IA est chargé par Ollama : il se libère tout seul après quelques minutes."
+            if any("ollama" in name for name in names)
+            else ""
+        )
+        findings.append("La mémoire de ta carte graphique est presque pleine." + hint)
+    uptime = status.get("uptime_days")
+    if uptime is not None and uptime >= 3:
+        findings.append(
+            f"Ton ordi est allumé depuis {uptime:.0f} jours sans redémarrer : un "
+            "redémarrage libère souvent la mémoire et règle bien des lenteurs."
+        )
+    if not findings:
+        findings.append(
+            "Rien d'anormal : ton ordi devrait rouler normalement. Si c'est lent, "
+            "c'est peut-être Internet ou un seul programme."
+        )
+    return findings
+
+
+def format_status(status: dict[str, Any]) -> str:
+    lines = [
+        "État de ton ordi :",
+        f"• Processeur : {status['cpu_percent']:.0f} %",
+        f"• Mémoire : {_go(status['memory_used_gb'])} sur {_go(status['memory_total_gb'])} "
+        f"({status['memory_percent']:.0f} %)",
+        f"• Disque {status['disk']} : {_go(status['disk_free_gb'])} libres sur "
+        f"{_go(status['disk_total_gb'])}",
+    ]
+    gpu = status.get("gpu")
+    if gpu:
+        lines.append(
+            f"• Carte graphique {gpu['name']} : {gpu['percent']:.0f} %, mémoire "
+            f"{_go(gpu['memory_used_gb'])} sur {_go(gpu['memory_total_gb'])}"
+        )
+    top = [item for item in status.get("top_memory", []) if item["memory_gb"] >= 0.05]
+    if top:
+        lines.append("Ce qui prend le plus de mémoire :")
+        lines.extend(f"   {item['name']} : {_go(item['memory_gb'])}" for item in top)
+    lines.append("Diagnostic :")
+    lines.extend(f"   {finding}" for finding in diagnose(status))
+    return "\n".join(lines)
+
+
+StatusCollector = Callable[[], dict[str, Any]]
+
+
+# --- 2. « Range mes téléchargements » ---------------------------------------
+
+CATEGORIES: dict[str, set[str]] = {
+    "Images": {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".svg", ".ico"},
+    "Documents": {".pdf", ".doc", ".docx", ".odt", ".txt", ".rtf", ".md",
+                  ".xls", ".xlsx", ".ods", ".csv", ".ppt", ".pptx", ".odp", ".epub"},
+    "Vidéos": {".mp4", ".mkv", ".mov", ".avi", ".webm", ".wmv"},
+    "Musique": {".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac"},
+    "Archives": {".zip", ".rar", ".7z", ".tar", ".gz", ".xz", ".iso"},
+    "Programmes": {".exe", ".msi", ".apk", ".deb", ".rpm", ".appimage"},
+    "Code": {".py", ".js", ".ts", ".html", ".css", ".json", ".sh", ".ps1", ".bat"},
+}
+# Téléchargements en cours ou fichiers système : jamais déplacés.
+SKIPPED_SUFFIXES = {".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload"}
+SKIPPED_NAMES = {"desktop.ini", "thumbs.db"}
+RECENT_SECONDS = 120
+
+
+def default_downloads_dir() -> Path:
+    override = os.getenv("IOS_IA_DOWNLOADS")
+    return Path(override).expanduser() if override else Path.home() / "Downloads"
+
+
+def _category(path: Path) -> str | None:
+    suffix = path.suffix.lower()
+    for name, suffixes in CATEGORIES.items():
+        if suffix in suffixes:
+            return name
+    return None
+
+
+def _free_destination(target: Path, taken: set[Path]) -> Path:
+    candidate, number = target, 2
+    while candidate.exists() or candidate in taken:
+        candidate = target.with_name(f"{target.stem} ({number}){target.suffix}")
+        number += 1
+    return candidate
+
+
+def plan_downloads(folder: Path, now: float | None = None) -> list[tuple[Path, Path]]:
+    """Calcule le rangement sans rien déplacer.
+
+    Seuls les fichiers directement dans le dossier sont touchés ; les dossiers,
+    raccourcis, fichiers cachés, téléchargements en cours, fichiers modifiés
+    dans les 2 dernières minutes et types inconnus restent en place.
+    """
+
+    now = time.time() if now is None else now
+    plan: list[tuple[Path, Path]] = []
+    taken: set[Path] = set()
+    try:
+        entries = sorted(folder.iterdir(), key=lambda item: item.name.lower())
+    except OSError:
+        return []
+    for entry in entries:
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            if entry.name.startswith(".") or entry.name.lower() in SKIPPED_NAMES:
+                continue
+            if entry.suffix.lower() in SKIPPED_SUFFIXES:
+                continue
+            if now - entry.stat().st_mtime < RECENT_SECONDS:
+                continue
+        except OSError:
+            continue
+        category = _category(entry)
+        if category is None:
+            continue
+        target = _free_destination(folder / category / entry.name, taken)
+        taken.add(target)
+        plan.append((entry, target))
+    return plan
+
+
+def summarize_plan(plan: list[tuple[Path, Path]]) -> str:
+    counts: dict[str, int] = {}
+    for _source, target in plan:
+        counts[target.parent.name] = counts.get(target.parent.name, 0) + 1
+    detail = ", ".join(f"{name} : {count}" for name, count in sorted(counts.items()))
+    return f"{len(plan)} fichier(s) à ranger ({detail}). Rien n'est effacé, et c'est annulable."
+
+
+def receipts_dir() -> Path:
+    return default_config_dir() / "rangements"
+
+
+def apply_plan(plan: list[tuple[Path, Path]], receipts: Path | None = None) -> tuple[int, Path]:
+    """Déplace les fichiers et écrit un reçu pour pouvoir tout annuler."""
+
+    receipts = receipts or receipts_dir()
+    moved: list[dict[str, str]] = []
+    for source, target in plan:
+        if not source.is_file() or target.exists():
+            continue
+        target.parent.mkdir(exist_ok=True)
+        shutil.move(str(source), str(target))
+        moved.append({"de": str(source), "vers": str(target)})
+    receipts.mkdir(parents=True, exist_ok=True)
+    receipt = receipts / f"rangement-{datetime.now():%Y%m%d-%H%M%S-%f}.json"
+    receipt.write_text(json.dumps(moved, ensure_ascii=False, indent=2), encoding="utf-8")
+    return len(moved), receipt
+
+
+def latest_receipt(receipts: Path | None = None) -> Path | None:
+    receipts = receipts or receipts_dir()
+    try:
+        candidates = sorted(receipts.glob("rangement-*.json"))
+    except OSError:
+        return None
+    return candidates[-1] if candidates else None
+
+
+def undo_receipt(receipt: Path) -> int:
+    """Remet chaque fichier à sa place d'origine, sans jamais écraser."""
+
+    moves = json.loads(receipt.read_text(encoding="utf-8"))
+    restored = 0
+    for move in reversed(moves):
+        source, target = Path(move["de"]), Path(move["vers"])
+        if target.is_file() and not source.exists():
+            shutil.move(str(target), str(source))
+            restored += 1
+            try:
+                target.parent.rmdir()  # Seulement si le dossier est devenu vide.
+            except OSError:
+                pass
+    receipt.rename(receipt.with_suffix(".annule"))
+    return restored
+
+
+# --- 3. Dossiers personnels : ouvrir, chercher, trouver les gros fichiers ----
+
+PERSONAL_FOLDERS = {
+    "telechargements": "Downloads",
+    "documents": "Documents",
+    "images": "Pictures",
+    "bureau": "Desktop",
+    "videos": "Videos",
+    "musique": "Music",
+}
+FOLDER_ALIASES = {
+    "downloads": "telechargements", "telechargement": "telechargements",
+    "document": "documents", "photos": "images", "image": "images", "pictures": "images",
+    "desktop": "bureau", "video": "videos", "films": "videos", "music": "musique",
+}
+SEARCH_TIME_LIMIT = 6.0
+MAX_SCANNED = 60_000
+
+
+def _plain(text: str) -> str:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def personal_folder(name: str, home: Path | None = None) -> Path | None:
+    """Chemin d'un dossier personnel connu (jamais un chemin fourni par l'IA)."""
+
+    home = home or Path.home()
+    key = _plain(name).strip().replace(" ", "")
+    key = FOLDER_ALIASES.get(key, key)
+    folder = PERSONAL_FOLDERS.get(key)
+    if folder is None:
+        return None
+    candidates = [home / folder]
+    if folder in {"Desktop", "Documents", "Pictures"}:
+        candidates.insert(0, home / "OneDrive" / folder)  # Windows avec OneDrive
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def search_roots(home: Path | None = None) -> list[Path]:
+    roots, seen = [], set()
+    for name in PERSONAL_FOLDERS:
+        folder = personal_folder(name, home)
+        if folder and folder.resolve() not in seen:
+            seen.add(folder.resolve())
+            roots.append(folder)
+    return roots
+
+
+def _walk(roots: list[Path], max_depth: int = 5):
+    """Parcourt les dossiers personnels, sans fichiers cachés, avec limites."""
+
+    started, scanned = time.monotonic(), 0
+    for root in roots:
+        base_depth = len(root.parts)
+        for current, dirs, files in os.walk(root, followlinks=False):
+            if len(Path(current).parts) - base_depth >= max_depth:
+                dirs[:] = []
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in {"node_modules", "__pycache__", ".git"}]
+            for name in files:
+                if name.startswith("."):
+                    continue
+                scanned += 1
+                if scanned > MAX_SCANNED or time.monotonic() - started > SEARCH_TIME_LIMIT:
+                    return
+                yield Path(current) / name
+
+
+def _size(value: float) -> str:
+    if value >= 1024**3:
+        return f"{value / 1024**3:.1f} Go".replace(".", ",")
+    return f"{value / 1024**2:.0f} Mo"
+
+
+STOP_WORDS = {"mon", "ma", "mes", "le", "la", "les", "de", "du", "des", "un", "une",
+              "fichier", "fichiers", "document", "trouve", "trouver", "cherche",
+              "chercher", "moi", "ou", "est", "sont", "l", "d", "a", "pour", "dans"}
+
+
+def find_files(query: str, roots: list[Path], limit: int = 15) -> list[Path]:
+    words = [w for w in _plain(query).replace("'", " ").split() if w not in STOP_WORDS]
+    if not words:
+        return []
+    matches = []
+    for path in _walk(roots):
+        name = _plain(path.name)
+        if all(word in name for word in words):
+            matches.append(path)
+    def mtime(item: Path) -> float:
+        try:
+            return item.stat().st_mtime
+        except OSError:
+            return 0.0
+    return sorted(matches, key=mtime, reverse=True)[:limit]
+
+
+def biggest_files(roots: list[Path], limit: int = 10, minimum: int = 50 * 1024**2) -> list[tuple[Path, int]]:
+    found = []
+    for path in _walk(roots):
+        try:
+            if path.is_symlink():
+                continue
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if size >= minimum:
+            found.append((path, size))
+    return sorted(found, key=lambda item: item[1], reverse=True)[:limit]
+
+
+def open_folder(path: Path) -> str | None:
+    """Ouvre un dossier dans l'explorateur. Retourne None si c'est réussi."""
+
+    try:
+        if os.name == "nt":
+            os.startfile(str(path))  # type: ignore[attr-defined]
+            return None
+        opener = shutil.which("xdg-open") or shutil.which("open")
+        if not opener:
+            return "Aucun explorateur de fichiers trouvé."
+        subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return None
+    except OSError as exc:
+        return f"Impossible d'ouvrir le dossier : {exc}"

@@ -26,10 +26,22 @@ DEFAULT_PERMISSIONS = {
     "set_theme": Permission.ALLOW,
     # Le fond d'écran modifie le bureau : confirmation obligatoire.
     "set_wallpaper": Permission.CONFIRM,
+    # Diagnostic de l'ordi : lecture seulement.
+    "system_status": Permission.ALLOW,
+    # Rangement des téléchargements et son annulation : déplacent des fichiers.
+    "organize_downloads": Permission.CONFIRM,
+    "undo_organize": Permission.CONFIRM,
+    # Recherche et gros fichiers : lecture seulement, résultats à l'utilisateur.
+    "find_files": Permission.ALLOW,
+    "biggest_files": Permission.ALLOW,
+    # Ouvrir un dossier personnel connu : confirmation, comme une application.
+    "open_folder": Permission.CONFIRM,
 }
 
 # Actions qui touchent au système : simulées tant que --execute n'est pas activé.
-SIDE_EFFECT_ACTIONS = frozenset({"open_application", "set_wallpaper"})
+SIDE_EFFECT_ACTIONS = frozenset(
+    {"open_application", "set_wallpaper", "organize_downloads", "undo_organize", "open_folder"}
+)
 
 
 def default_permissions_path() -> Path:
@@ -105,6 +117,31 @@ class PermissionPolicy:
             pass
         except OSError as exc:
             raise ValueError(f"Impossible de créer {path} : {exc}") from exc
+
+    def missing_defaults(self) -> list[str]:
+        """Actions connues d'ios-ia absentes du fichier (donc refusées)."""
+
+        return sorted(action for action in DEFAULT_PERMISSIONS if action not in self._permissions)
+
+    @classmethod
+    def add_missing_defaults(cls, path: Path | str | None = None) -> list[str]:
+        """Ajoute au fichier les nouvelles actions, avec leur permission par défaut.
+
+        Les réglages déjà présents ne sont jamais modifiés. À lancer seulement
+        à la demande de l'utilisateur (ios-ia --maj-permissions).
+        """
+
+        policy = cls.from_file(path)
+        missing = policy.missing_defaults()
+        if not missing or policy.path is None:
+            return []
+        data = json.loads(policy.path.read_text(encoding="utf-8"))
+        for action in missing:
+            data[action] = DEFAULT_PERMISSIONS[action].value
+        policy.path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        return missing
 
     def for_action(self, action: str) -> Permission:
         return self._permissions.get(action, Permission.DENY)

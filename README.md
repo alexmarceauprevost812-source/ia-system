@@ -164,6 +164,7 @@ L’IA ne reçoit **aucune commande shell générale**. Chaque action possède u
 - [Architecture](docs/ARCHITECTURE.md)
 - [Feuille de route](docs/ROADMAP.md)
 - [Direction visuelle](docs/DESIGN.md)
+- [Pouvoirs système](docs/POUVOIRS.md)
 - [Personnalisation](docs/PERSONNALISATION.md)
 - [Banc d’attaques en français](docs/BANC-ATTAQUES.md)
 - [Sécurité](SECURITY.md)

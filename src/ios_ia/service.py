@@ -5,7 +5,7 @@ from __future__ import annotations
 from .actions import ActionBroker
 from .journal import MemoryJournal, build_event
 from .models import ActionRequest, ActionResult
-from .permissions import SIDE_EFFECT_ACTIONS, Permission, PermissionPolicy
+from .permissions import DEFAULT_PERMISSIONS, SIDE_EFFECT_ACTIONS, Permission, PermissionPolicy
 
 
 class SystemService:
@@ -52,9 +52,14 @@ class SystemService:
     ) -> ActionResult:
         permission = self.policy.for_action(request.name)
         if permission == Permission.DENY:
-            result = ActionResult.refusal(
-                f"Action refusée : {request.name!r} n'est pas autorisée."
-            )
+            message = f"Action refusée : {request.name!r} n'est pas autorisée."
+            if request.name in DEFAULT_PERMISSIONS and request.name in self.policy.missing_defaults():
+                message += (
+                    " C'est une nouvelle action d'ios-ia absente de ton fichier "
+                    "permissions.json. Pour l'ajouter avec sa permission par défaut : "
+                    "ios-ia --maj-permissions"
+                )
+            result = ActionResult.refusal(message)
             return self._finish(request, result, "refusee", brain)
 
         if request.name in SIDE_EFFECT_ACTIONS and not self.broker.execute:
@@ -67,6 +72,14 @@ class SystemService:
             preview = self.broker.dispatch(request, execute=False)
             if not preview.ok:
                 return self._finish(request, preview, "refusee", brain)
+            if preview.data.get("nothing_to_do"):
+                return self._finish(request, preview, "autorisee", brain)
+            details = preview.data.get("preview")
+            shown = (
+                ActionRequest(request.name, {**request.arguments, "_apercu": details})
+                if isinstance(details, str)
+                else request
+            )
             if confirm is None:
                 result = ActionResult(
                     False,
@@ -75,7 +88,7 @@ class SystemService:
                     {"confirmation_required": True},
                 )
                 return self._finish(request, result, "confirmation_requise", brain)
-            if not confirm(request):
+            if not confirm(shown):
                 result = ActionResult(
                     True,
                     "Action annulée : rien n’a été modifié.",

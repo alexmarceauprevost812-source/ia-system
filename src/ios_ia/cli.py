@@ -59,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.getenv("IOS_IA_PERMISSIONS"),
         help="fichier JSON des permissions, créé avec les défauts si absent",
     )
+    parser.add_argument(
+        "--maj-permissions",
+        action="store_true",
+        help="ajouter à permissions.json les nouvelles actions d'ios-ia (sans changer tes réglages)",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     return parser
 
@@ -113,6 +118,23 @@ def confirm_action(request: ActionRequest) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.maj_permissions:
+        from .permissions import DEFAULT_PERMISSIONS, PermissionPolicy
+
+        try:
+            added = PermissionPolicy.add_missing_defaults(args.permissions)
+        except ValueError as exc:
+            print(f"Impossible de mettre à jour les permissions : {exc}", file=sys.stderr)
+            return 1
+        if not added:
+            print("Tes permissions sont déjà à jour : aucune nouvelle action.")
+        else:
+            labels = {"allow": "autorisée", "confirm": "confirmation requise", "deny": "refusée"}
+            print("Nouvelles actions ajoutées à permissions.json :")
+            for action in added:
+                print(f"  • {action} : {labels[DEFAULT_PERMISSIONS[action].value]}")
+            print("Tes réglages existants n'ont pas été modifiés.")
+        return 0
     try:
         agent = create_agent(args)
     except ServiceError as exc:

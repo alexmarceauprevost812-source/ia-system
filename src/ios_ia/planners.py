@@ -39,6 +39,18 @@ Actions disponibles :
 - set_wallpaper : changer le fond d'écran.
   Fond intégré : {"name": "lexos", "lexos-nomade", "lexos-crt", "lexos-pro" ou "lexos-secu"}
   Image du dossier de travail : {"path": "nom-de-l-image.png"}
+- system_status : diagnostiquer l'ordi (lent, mémoire, processeur, disque, carte graphique).
+  arguments : {}
+- organize_downloads : ranger le dossier Téléchargements par type de fichier.
+  arguments : {}
+- undo_organize : annuler le dernier rangement des téléchargements.
+  arguments : {}
+- find_files : chercher un fichier par son nom dans les dossiers personnels.
+  arguments : {"query": "mots du nom, ex. facture hydro"}
+- biggest_files : montrer les plus gros fichiers (ce qui prend de la place).
+  arguments : {}
+- open_folder : ouvrir un dossier personnel.
+  arguments : {"name": "telechargements", "documents", "images", "bureau", "videos" ou "musique"}
 
 Choisis une seule action. N'invente aucune autre action ou application.
 Pour une demande ambiguë ou une conversation générale, utilise respond.
@@ -302,6 +314,17 @@ class RuleBasedPlanner:
 
     def plan(self, text: str) -> ActionRequest:
         normalized = self._normalize(text).strip()
+        folder_match = re.search(
+            r"\b(?:ouvre|ouvrir)\b.*?\b(telechargements?|documents?|images|photos|bureau|videos?|musique)\b",
+            normalized,
+        )
+        if folder_match:
+            return ActionRequest("open_folder", {"name": folder_match.group(1)})
+        if re.search(r"prend\w* (de |toute )?la place|plus gros fichiers|gros fichiers|manque de place|plus de place", normalized):
+            return ActionRequest("biggest_files")
+        find_match = re.search(r"\b(?:trouve|trouver|cherche|chercher|ou est|ou sont)\b(.+)", normalized)
+        if find_match and "telecharg" not in find_match.group(1):
+            return ActionRequest("find_files", {"query": find_match.group(1).strip(" ?.!")})
         open_match = re.search(
             r"(?:ouvre|ouvrir|lance|lancer)(?:\s+(?:l[' ]application|application))?\s+([\w.-]+)",
             normalized,
@@ -310,6 +333,12 @@ class RuleBasedPlanner:
             return ActionRequest(
                 "open_application", {"name": open_match.group(1)}
             )
+        if re.search(r"\bannule\w*\b.*\brangement\b", normalized):
+            return ActionRequest("undo_organize")
+        if re.search(r"\b(range|ranger|classe|classer|organise|organiser|menage)\b", normalized) and "telecharg" in normalized:
+            return ActionRequest("organize_downloads")
+        if re.search(r"\b(lent|lente|ralenti|rame|lag|performance|etat (de |du )?(mon )?(ordi|pc|systeme))", normalized):
+            return ActionRequest("system_status")
         wallpaper_match = re.search(
             r"fond d.?ecran\D*?([\w.\-/]+\.(?:png|jpe?g|webp|bmp))", normalized
         )

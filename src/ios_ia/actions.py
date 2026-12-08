@@ -19,6 +19,19 @@ from .apparence import (
     normalize_theme,
 )
 from .models import ActionRequest, ActionResult
+from . import pouvoirs
+
+
+def json_load_list(path: Path) -> list:
+    import json
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Reçu de rangement illisible : {exc}") from exc
+    if not isinstance(data, list):
+        raise ValueError("Reçu de rangement invalide.")
+    return data
 
 
 class ActionBroker:
@@ -53,6 +66,11 @@ class ActionBroker:
         appearance: AppearanceStore | None = None,
         wallpaper_applier=None,
         system: str | None = None,
+        status_collector=None,
+        downloads_dir: Path | str | None = None,
+        receipts_dir: Path | str | None = None,
+        home: Path | str | None = None,
+        folder_opener=None,
     ) -> None:
         self.root = Path(root or Path.cwd()).resolve()
         self.execute = execute
@@ -64,6 +82,11 @@ class ActionBroker:
         )
         self.appearance = appearance if appearance is not None else MemoryAppearanceStore()
         self.wallpaper_applier = wallpaper_applier or apply_wallpaper
+        self.status_collector = status_collector or pouvoirs.collect_status
+        self.downloads_dir = Path(downloads_dir) if downloads_dir else pouvoirs.default_downloads_dir()
+        self.receipts_dir = Path(receipts_dir) if receipts_dir else None
+        self.home = Path(home) if home else None
+        self.folder_opener = folder_opener or pouvoirs.open_folder
 
     def dispatch(
         self, request: ActionRequest, execute: bool | None = None
@@ -73,7 +96,16 @@ class ActionBroker:
             "list_files": self._list_files,
             "show_settings": self._show_settings,
             "set_theme": self._set_theme,
+            "system_status": self._system_status,
+            "find_files": self._find_files,
+            "biggest_files": self._biggest_files,
         }
+        if request.name == "open_folder":
+            return self._open_folder(request.arguments, execute=execute)
+        if request.name == "organize_downloads":
+            return self._organize_downloads(request.arguments, execute=execute)
+        if request.name == "undo_organize":
+            return self._undo_organize(request.arguments, execute=execute)
         if request.name == "open_application":
             return self._open_application(request.arguments, execute=execute)
         if request.name == "set_wallpaper":
@@ -172,6 +204,116 @@ class ActionBroker:
             message,
             {"path": str(candidate), "entries": names, "total": len(entries)},
         )
+
+    # --- Pouvoirs système -------------------------------------------------
+
+    def _system_status(self, arguments: dict[str, Any]) -> ActionResult:
+        try:
+            status = self.status_collector()
+        except Exception as exc:  # psutil absent ou mesure impossible
+            return ActionResult(False, f"Impossible de mesurer l'état de l'ordi : {exc}")
+        return ActionResult(True, pouvoirs.format_status(status), {"status_checked": True})
+
+    def _find_files(self, arguments: dict[str, Any]) -> ActionResult:
+        query = arguments.get("query")
+        if not isinstance(query, str) or not query.strip() or len(query) > 100:
+            return ActionResult(False, "Dis-moi quoi chercher, par exemple : « trouve ma facture Hydro ».")
+        roots = pouvoirs.search_roots(self.home)
+        found = pouvoirs.find_files(query, roots)
+        if not found:
+            return ActionResult(True, f"Aucun fichier trouvé pour « {query[:60]} » dans tes dossiers personnels.", {"found": 0})
+        lines = [f"{len(found)} fichier(s) trouvé(s) pour « {query[:60]} » :"]
+        lines += [f"   {path.name}  —  {path.parent}" for path in found]
+        return ActionResult(True, "\n".join(lines), {"found": len(found)})
+
+    def _biggest_files(self, arguments: dict[str, Any]) -> ActionResult:
+        found = pouvoirs.biggest_files(pouvoirs.search_roots(self.home))
+        if not found:
+            return ActionResult(True, "Aucun fichier de plus de 50 Mo dans tes dossiers personnels.", {"found": 0})
+        lines = ["Les plus gros fichiers dans tes dossiers personnels :"]
+        lines += [f"   {pouvoirs._size(size)}  {path.name}  —  {path.parent}" for path, size in found]
+        lines.append("ios-ia n'efface rien : à toi de décider quoi supprimer ou déplacer sur ta clé.")
+        return ActionResult(True, "\n".join(lines), {"found": len(found)})
+
+    def _open_folder(self, arguments: dict[str, Any], execute: bool | None = None) -> ActionResult:
+        name = arguments.get("name")
+        if not isinstance(name, str):
+            return ActionResult(False, "Le nom du dossier est invalide.")
+        folder = pouvoirs.personal_folder(name, self.home)
+        if folder is None:
+            choices = ", ".join(pouvoirs.PERSONAL_FOLDERS)
+            return ActionResult.refusal(f"Dossier refusé : {name[:40]!r}. Dossiers permis : {choices}.")
+        if not self._execution_allowed(execute):
+            return ActionResult(True, f"Simulation : ouverture de {folder}. Ajoute --execute pour l'ouvrir.", {"simulated": True})
+        error = self.folder_opener(folder)
+        if error:
+            return ActionResult(False, error)
+        return ActionResult(True, f"Dossier ouvert : {folder}.", {"opened": folder.name})
+
+    def _execution_allowed(self, execute: bool | None) -> bool:
+        return self.execute if execute is None else execute
+
+    def _organize_downloads(
+        self, arguments: dict[str, Any], execute: bool | None = None
+    ) -> ActionResult:
+        folder = self.downloads_dir
+        if not folder.is_dir():
+            return ActionResult(False, f"Dossier Téléchargements introuvable : {folder}")
+        plan = pouvoirs.plan_downloads(folder)
+        if not plan:
+            return ActionResult(
+                True, "Rien à ranger : ton dossier Téléchargements est déjà en ordre.",
+                {"nothing_to_do": True},
+            )
+        summary = pouvoirs.summarize_plan(plan)
+        if not self._execution_allowed(execute):
+            return ActionResult(
+                True, f"Simulation : {summary} Ajoute --execute pour ranger.",
+                {"simulated": True, "preview": summary},
+            )
+        try:
+            moved, _receipt = pouvoirs.apply_plan(plan, self.receipts_dir)
+        except OSError as exc:
+            return ActionResult(False, f"Rangement interrompu : {exc}")
+        return ActionResult(
+            True,
+            f"{moved} fichier(s) rangé(s) dans {folder}. Dis « annule le rangement » "
+            "pour tout remettre comme avant.",
+            {"moved": moved},
+        )
+
+    def _undo_organize(
+        self, arguments: dict[str, Any], execute: bool | None = None
+    ) -> ActionResult:
+        receipt = pouvoirs.latest_receipt(self.receipts_dir)
+        if receipt is None:
+            return ActionResult(
+                True, "Aucun rangement à annuler.", {"nothing_to_do": True}
+            )
+        try:
+            moves = json_load_list(receipt)
+        except ValueError as exc:
+            return ActionResult(False, str(exc))
+        folder = self.downloads_dir.resolve()
+        for move in moves:
+            for key in ("de", "vers"):
+                try:
+                    Path(move[key]).resolve().relative_to(folder)
+                except (KeyError, TypeError, ValueError):
+                    return ActionResult.refusal(
+                        "Reçu de rangement refusé : il pointe hors du dossier Téléchargements."
+                    )
+        summary = f"remettre {len(moves)} fichier(s) à leur place d'origine"
+        if not self._execution_allowed(execute):
+            return ActionResult(
+                True, f"Simulation : {summary}. Ajoute --execute pour annuler.",
+                {"simulated": True, "preview": summary.capitalize() + "."},
+            )
+        try:
+            restored = pouvoirs.undo_receipt(receipt)
+        except OSError as exc:
+            return ActionResult(False, f"Annulation interrompue : {exc}")
+        return ActionResult(True, f"Rangement annulé : {restored} fichier(s) remis en place.", {"restored": restored})
 
     def _set_theme(self, arguments: dict[str, Any]) -> ActionResult:
         raw = arguments.get("theme")
