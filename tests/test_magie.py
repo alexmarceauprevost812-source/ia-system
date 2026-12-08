@@ -94,6 +94,9 @@ class ClassifyTests(unittest.TestCase):
     def test_prompt_only_for_claude(self):
         self.assertNotIn("run_command", SYSTEM_PROMPT)
         self.assertIn("run_command", CLAUDE_PROMPT)
+        from ios_ia.planners import claude_prompt
+        self.assertIn(magie.known_folder("mydocuments"), claude_prompt())
+        self.assertIn("run_plan", claude_prompt())
 
 
 class MagicServiceTests(unittest.TestCase):

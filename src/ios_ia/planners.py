@@ -95,6 +95,21 @@ N'ajoute jamais de champ supplémentaire.""",
 )
 
 
+def claude_prompt() -> str:
+    """Le prompt de Claude + les VRAIS dossiers de la personne (ex. Documents dans OneDrive)."""
+    try:
+        from .magie import known_folder
+
+        folders = {"Dossier perso": known_folder("userprofile"), "Documents": known_folder("mydocuments"),
+                   "Bureau": known_folder("desktop"), "Téléchargements": known_folder("downloads"),
+                   "Images": known_folder("mypictures")}
+        lines = "\n".join(f"  {name} : {path}" for name, path in folders.items() if path)
+    except Exception:  # noqa: BLE001 — le prompt de base reste utilisable
+        return CLAUDE_PROMPT
+    return (CLAUDE_PROMPT + "\nVrais dossiers de l'utilisateur (utilise CES chemins dans les commandes) :\n"
+            + lines + "\n")
+
+
 def extract_json_object(text: str) -> dict[str, Any]:
     """Extrait un objet JSON même si le modèle ajoute du texte autour."""
 
@@ -277,7 +292,7 @@ class ClaudePlanner:
             "--model",
             self.model,
             "--system-prompt",
-            CLAUDE_PROMPT,
+            claude_prompt(),
             # Claude ne reçoit aucun outil : il propose seulement une intention.
             "--tools",
             "",
