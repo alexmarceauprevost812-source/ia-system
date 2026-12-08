@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import sys
@@ -132,7 +133,39 @@ class JsonlServiceSession:
             self._write_result(request_id, result)
 
 
+EMBEDDED_SERVICE_FLAG = "--ios-ia-service"
+
+
+def _utf8_stdio() -> None:
+    """Le protocole JSONL est toujours en UTF-8, même sous Windows (cp1252 par défaut).
+
+    Dans un .exe sans console (interface graphique), Python peut démarrer sans
+    sys.stdin/sys.stdout : on les rouvre alors sur les tubes hérités.
+    """
+
+    if sys.stdin is None:
+        sys.stdin = io.TextIOWrapper(io.FileIO(0, "r"), encoding="utf-8")
+    elif hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8")
+    if sys.stdout is None:
+        sys.stdout = io.TextIOWrapper(io.FileIO(1, "w"), encoding="utf-8", line_buffering=True)
+    elif hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+
+def run_embedded_service_if_requested() -> None:
+    """Dans un .exe, le service est lancé en relançant le même .exe avec ce drapeau."""
+
+    if len(sys.argv) > 1 and sys.argv[1] == EMBEDDED_SERVICE_FLAG:
+        raise SystemExit(main(sys.argv[2:]))
+
+
 def main(argv: list[str] | None = None) -> int:
+    try:
+        _utf8_stdio()
+    except (OSError, ValueError) as exc:
+        print(f"ios-ia-service : entrées/sorties indisponibles ({exc})", file=sys.stderr)
+        return 2
     args = build_parser().parse_args(argv)
     try:
         policy = PermissionPolicy.from_file(args.permissions)

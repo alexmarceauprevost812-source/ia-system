@@ -38,7 +38,15 @@ class ServiceClient:
         self._lock = threading.RLock()
         self._ids = itertools.count(1)
         self._closed = False
-        command = list(command) if command else [sys.executable, "-m", "ios_ia.service_cli"]
+        if command:
+            command = list(command)
+        elif getattr(sys, "frozen", False):
+            # Version .exe (PyInstaller) : le .exe se relance lui-même en mode service.
+            from .service_cli import EMBEDDED_SERVICE_FLAG
+
+            command = [sys.executable, EMBEDDED_SERVICE_FLAG]
+        else:
+            command = [sys.executable, "-m", "ios_ia.service_cli"]
         command.extend(["--root", str(root or Path.cwd()), "--provider", provider])
         if model is not None:
             command.extend(["--model", model])
@@ -60,6 +68,7 @@ class ServiceClient:
                 errors="replace",
                 bufsize=1,
                 creationflags=creationflags,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
             )
         except OSError as exc:
             raise ServiceError(f"Impossible de démarrer ios-ia-service : {exc}") from exc
