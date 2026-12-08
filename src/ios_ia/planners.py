@@ -77,15 +77,24 @@ class OllamaPlanner:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.max_history = 12
+        self.history: list[dict[str, str]] = []
+
+    def reset(self) -> None:
+        """Efface le contexte de la session interactive."""
+
+        self.history.clear()
 
     def plan(self, text: str) -> ActionRequest:
+        user_message = {"role": "user", "content": text}
         payload = {
             "model": self.model,
             "stream": False,
             "format": "json",
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": text},
+                *self.history,
+                user_message,
             ],
             "options": {"temperature": 0.1},
         }
@@ -113,7 +122,12 @@ class OllamaPlanner:
             raise PlanningError("Ollama a renvoyé une réponse inattendue.") from exc
         if not isinstance(content, str):
             raise PlanningError("Le contenu renvoyé par Ollama est invalide.")
-        return request_from_json(content)
+        request = request_from_json(content)
+        self.history.extend(
+            [user_message, {"role": "assistant", "content": content}]
+        )
+        self.history = self.history[-self.max_history :]
+        return request
 
 
 class RuleBasedPlanner:
@@ -123,6 +137,9 @@ class RuleBasedPlanner:
     def _normalize(text: str) -> str:
         decomposed = unicodedata.normalize("NFKD", text.lower())
         return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+    def reset(self) -> None:
+        """Conserve une interface commune avec le planificateur Ollama."""
 
     def plan(self, text: str) -> ActionRequest:
         normalized = self._normalize(text).strip()

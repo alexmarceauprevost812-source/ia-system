@@ -1,4 +1,4 @@
-"""Interface en ligne de commande du prototype ios-ia."""
+"""Interface en ligne de commande et terminal interactif ios-ia."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from . import __version__
 from .actions import ActionBroker
 from .agent import Agent
 from .planners import OllamaPlanner, RuleBasedPlanner
+from .terminal import TerminalIA
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -59,8 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not args.request:
-        parser.print_help()
-        return 0
+        return TerminalIA(create_agent(args)).run()
     text = " ".join(args.request).strip()
     if not text:
         parser.error("la demande ne peut pas être vide")
