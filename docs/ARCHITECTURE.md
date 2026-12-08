@@ -8,14 +8,16 @@ Construire par couches un environnement Linux dont l’IA locale est l’interfa
 
 ```mermaid
 flowchart TD
-    UI[Interface utilisateur] --> Agent[Orchestrateur IA]
-    Agent --> LLM[Ollama / modèle local]
-    Agent --> Broker[Courtier d’actions]
-    Broker --> Policy[Permissions et validation]
-    Policy --> Apps[Applications autorisées]
-    Policy --> Files[Fichiers confinés]
-    Policy --> Settings[Réglages]
-    Policy --> Audit[Journal d’audit futur]
+    UI[Terminal ou future interface] --> Agent[Orchestrateur IA]
+    Agent --> Claude[Claude optionnel]
+    Agent --> Ollama[Ollama / modèle local]
+    Agent --> Service[Service système]
+    Service --> Policy[Permissions par action]
+    Service --> Journal[Journal JSONL]
+    Policy --> Broker[Courtier d’actions]
+    Broker --> Apps[Applications autorisées]
+    Broker --> Files[Fichiers confinés]
+    Broker --> Settings[Réglages]
 ```
 
 ## Composants actuels
@@ -36,9 +38,17 @@ Le planificateur envoie la demande, l’historique limité de la session et le c
 
 Un interpréteur limité reconnaît quelques demandes simples lorsque le modèle n’est pas disponible. Il ne remplace pas l’IA et ne prétend pas comprendre une conversation générale.
 
+### Service système et permissions
+
+`SystemService` est le point d’entrée unique des actions. Il ne dépend ni des cerveaux IA ni du terminal. Sa politique autorise les opérations sûres, exige une confirmation pour les opérations sensibles et refuse toute action inconnue. La commande `ios-ia-service` expose également ce service dans un processus JSONL séparé.
+
+### Journal des actions
+
+Le journal enregistre la date, l’action, ses arguments filtrés, la décision, le statut et le cerveau utilisé. Il ne conserve pas les messages de conversation. Le terminal consulte les événements avec `/journal` et affiche la politique avec `/permissions`.
+
 ### Courtier d’actions
 
-Le courtier constitue la frontière de sécurité. Il expose des actions explicites :
+Le courtier exécute uniquement les opérations techniques validées par le service :
 
 | Action | Effet | Exécution par défaut |
 | --- | --- | --- |

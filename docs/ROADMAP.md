@@ -21,7 +21,17 @@ Cette feuille de route décrit des jalons techniques, pas des dates promises.
 - [x] Confirmation avant chaque ouverture réelle d’application.
 - [x] Guide d’installation et de dépannage.
 
-## 0.3 — Interface de démonstration
+## 0.3 — Service système, permissions et journal
+
+- [x] Service système séparé de l’IA et du terminal.
+- [x] Processus autonome `ios-ia-service` avec protocole JSONL.
+- [x] Permissions par action et refus par défaut.
+- [x] Confirmation obligatoire pour les actions sensibles réelles.
+- [x] Journal JSONL sans contenu des conversations.
+- [x] Commandes `/journal` et `/permissions`.
+- [ ] Transport du service avec authentification entre processus.
+
+## 0.4 — Interface de démonstration
 
 - [ ] Fenêtre principale noire et orange.
 - [ ] Conversation IA locale en temps réel.
@@ -29,15 +39,14 @@ Cette feuille de route décrit des jalons techniques, pas des dates promises.
 - [ ] Centre de notifications et réglages de confidentialité.
 - [ ] Journal consultable des actions.
 
-## 0.4 — Services et sécurité
+## 0.5 — Sécurité avancée
 
-- [ ] Service système séparé de l’interface.
-- [ ] Permissions par application et par action.
-- [ ] Confirmation obligatoire pour les opérations sensibles.
+- [ ] Durcissement du bac à sable du service système.
+- [ ] Journal d’audit avec vérification d’intégrité.
 - [ ] Stockage chiffré de la configuration.
 - [ ] Tests d’intrusion sur le protocole d’actions.
 
-## 0.5 — Image Linux démarrable
+## 0.6 — Image Linux démarrable
 
 - [ ] Construction reproductible d’une image pour machine virtuelle.
 - [ ] Démarrage automatique de l’interface ios-ia.

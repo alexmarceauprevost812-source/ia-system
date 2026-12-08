@@ -1,0 +1,100 @@
+"""Service système autonome : permissions, exécution et journalisation."""
+
+from __future__ import annotations
+
+from .actions import ActionBroker
+from .journal import MemoryJournal, build_event
+from .models import ActionRequest, ActionResult
+from .permissions import Permission, PermissionPolicy
+
+
+class SystemService:
+    """Point d'entrée unique des actions, indépendant de l'IA et des interfaces."""
+
+    def __init__(
+        self,
+        broker: ActionBroker | None = None,
+        policy: PermissionPolicy | None = None,
+        journal=None,
+    ) -> None:
+        self.broker = broker or ActionBroker()
+        self.policy = policy or PermissionPolicy()
+        self.journal = journal if journal is not None else MemoryJournal()
+
+    def recent_actions(self, limit: int = 10) -> list[dict]:
+        return self.journal.recent(limit)
+
+    def dispatch(
+        self,
+        request: ActionRequest,
+        confirm=None,
+        brain: str | None = None,
+    ) -> ActionResult:
+        permission = self.policy.for_action(request.name)
+        if permission == Permission.DENY:
+            result = ActionResult(
+                False, f"Action refusée : {request.name!r} n'est pas autorisée."
+            )
+            return self._finish(request, result, "refusee", brain)
+
+        if request.name == "open_application" and not self.broker.execute:
+            result = self.broker.dispatch(request, execute=False)
+            return self._finish(request, result, "simulation", brain)
+
+        if permission == Permission.CONFIRM:
+            if confirm is None:
+                result = ActionResult(
+                    False,
+                    "Confirmation requise : utilise le terminal interactif pour autoriser "
+                    "cette action réelle.",
+                    {"confirmation_required": True},
+                )
+                return self._finish(request, result, "confirmation_requise", brain)
+            if not confirm(request):
+                result = ActionResult(
+                    True,
+                    "Action annulée : aucune application n’a été ouverte.",
+                    {"cancelled": True},
+                )
+                return self._finish(request, result, "annulee", brain)
+            result = self.broker.dispatch(request)
+            return self._finish(request, result, "autorisee", brain)
+
+        result = self.broker.dispatch(request)
+        return self._finish(request, result, "autorisee", brain)
+
+    def _finish(
+        self,
+        request: ActionRequest,
+        result: ActionResult,
+        decision: str,
+        brain: str | None,
+    ) -> ActionResult:
+        if result.data.get("simulated"):
+            status = "simulee"
+        elif result.data.get("cancelled"):
+            status = "annulee"
+        elif result.data.get("confirmation_required"):
+            status = "confirmation_requise"
+        elif result.ok:
+            status = "reussie"
+        elif "refus" in result.message.lower():
+            status = "refusee"
+        else:
+            status = "erreur"
+        result.data["decision"] = decision
+        result.data["status"] = status
+
+        # Une réponse conversationnelle n'est pas une action système à journaliser.
+        if request.name != "respond":
+            self.journal.append(
+                build_event(
+                    request.name,
+                    request.arguments,
+                    decision,
+                    status,
+                    result.ok,
+                    brain,
+                )
+            )
+        return result

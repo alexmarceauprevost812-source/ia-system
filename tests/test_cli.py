@@ -18,7 +18,9 @@ class CliTests(unittest.TestCase):
     def test_rules_provider_runs_without_ollama(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            exit_code = main(["--provider", "regles", "Affiche les paramètres"])
+            exit_code = main(
+                ["--journal", ":memory:", "--provider", "regles", "Affiche les paramètres"]
+            )
         self.assertEqual(exit_code, 0)
         self.assertIn("IA : regles", output.getvalue())
 
@@ -34,6 +36,8 @@ class CliTests(unittest.TestCase):
                 [
                     "--provider",
                     "hybride",
+                    "--journal",
+                    ":memory:",
                     "--ollama-url",
                     "http://127.0.0.1:9",
                     "Affiche les paramètres",

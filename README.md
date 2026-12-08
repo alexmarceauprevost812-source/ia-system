@@ -2,7 +2,7 @@
 
 **Un système d’exploitation open source pensé autour de l’intelligence artificielle locale.**
 
-> **État actuel : prototype 0.2 en espace utilisateur.** Ce dépôt ne contient pas encore un système d’exploitation démarrable. La première étape est un terminal IA interactif, avec Ollama comme fournisseur d’IA par défaut.
+> **État actuel : prototype 0.3 en espace utilisateur.** Ce dépôt ne contient pas encore un système d’exploitation démarrable. Il comprend un terminal IA interactif, un cerveau hybride optionnel et un service système séparé avec permissions et journal des actions.
 
 ## Vision
 
@@ -14,9 +14,13 @@ Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose 
 - **Local d’abord** : les données et les demandes restent sur la machine lorsque le modèle local est utilisé.
 - **Pouvoir limité** : l’IA produit une intention structurée ; un courtier d’actions vérifie chaque demande avant son exécution.
 
-## Fonctionnalités de la version 0.2
+## Fonctionnalités de la version 0.3
 
-- Terminal interactif guidé, lancé avec la commande `ios-ia`.
+- Service système autonome `ios-ia-service`, indépendant de l’IA et du terminal.
+- Permissions par action : autorisation, confirmation ou refus.
+- Journal JSONL consultable avec `/journal`, sans contenu des conversations.
+- Politique visible avec `/permissions`.
+- Terminal interactif guidé en orange, lancé avec la commande `ios-ia`.
 - Conversation ou demande d’action en langage naturel avec Ollama.
 - Contexte conservé pendant la session et effaçable avec `/nouveau`.
 - Modèle configurable, `llama3.2:3b` par défaut.
@@ -57,7 +61,7 @@ ios-ia "Ouvre Firefox"
 ios-ia "Liste les fichiers du dossier courant"
 ```
 
-Même avec `--execute`, le terminal interactif demande une confirmation avant chaque ouverture. Pour une demande unique :
+Le terminal interactif et les demandes uniques avec `--execute` demandent une confirmation avant chaque ouverture. Pour une demande unique :
 
 ```bash
 ios-ia --execute "Ouvre Firefox"
@@ -98,6 +102,7 @@ L’IA locale reste le choix par défaut : rien n’est envoyé au cloud sans qu
 | `--claude-model` | `IOS_IA_CLAUDE_MODEL` | `sonnet` |
 | `--ollama-url` | `IOS_IA_OLLAMA_URL` | `http://127.0.0.1:11434` |
 | `--execute` | — | `false` |
+| `--journal` | `IOS_IA_JOURNAL` | Fichier utilisateur `ios-ia/actions.jsonl` |
 
 ## Architecture cible
 
@@ -108,7 +113,13 @@ Interface noire et orange
  Orchestrateur IA ─────► Claude (option) puis modèle local Ollama
           │
           ▼
- Courtier d’actions et permissions
+ Service système ─────► Journal JSONL des actions
+          │
+          ▼
+ Permissions par action et confirmation
+          │
+          ▼
+ Courtier d’actions et applications autorisées
           │
           ▼
  Applications, fichiers et réglages système
@@ -119,6 +130,7 @@ L’IA ne reçoit **aucune commande shell générale**. Chaque action possède u
 ## Documentation
 
 - [Guide du terminal IA](docs/TERMINAL.md)
+- [Service système et journal](docs/SERVICE.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Feuille de route](docs/ROADMAP.md)
 - [Direction visuelle](docs/DESIGN.md)

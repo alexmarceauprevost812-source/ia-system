@@ -33,13 +33,16 @@ class ActionBroker:
         self.provider = provider
         self.model = model
 
-    def dispatch(self, request: ActionRequest) -> ActionResult:
+    def dispatch(
+        self, request: ActionRequest, execute: bool | None = None
+    ) -> ActionResult:
         handlers = {
             "respond": self._respond,
-            "open_application": self._open_application,
             "list_files": self._list_files,
             "show_settings": self._show_settings,
         }
+        if request.name == "open_application":
+            return self._open_application(request.arguments, execute=execute)
         handler = handlers.get(request.name)
         if handler is None:
             return ActionResult(
@@ -54,7 +57,9 @@ class ActionBroker:
             return ActionResult(False, "La réponse de l'IA est vide ou invalide.")
         return ActionResult(True, message.strip())
 
-    def _open_application(self, arguments: dict[str, Any]) -> ActionResult:
+    def _open_application(
+        self, arguments: dict[str, Any], execute: bool | None = None
+    ) -> ActionResult:
         name = arguments.get("name")
         if not isinstance(name, str):
             return ActionResult(False, "Le nom de l'application est invalide.")
@@ -66,7 +71,8 @@ class ActionBroker:
                 False,
                 f"Application refusée : {name!r}. Applications autorisées : {allowed}.",
             )
-        if not self.execute:
+        execution_allowed = self.execute if execute is None else execute
+        if not execution_allowed:
             return ActionResult(
                 True,
                 f"Simulation : ouverture de {name}. Ajoute --execute pour l'autoriser.",

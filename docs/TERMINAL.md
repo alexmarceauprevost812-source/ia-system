@@ -29,6 +29,8 @@ ios-ia "Bonjour, que peux-tu faire ?"
 | `/aide` | Afficher le guide d’utilisation |
 | `/etat` | Voir le fournisseur d’IA, le modèle et le mode de sécurité |
 | `/nouveau` | Effacer le contexte et commencer une nouvelle conversation |
+| `/journal` | Afficher les dix dernières actions système |
+| `/permissions` | Afficher les permissions par action |
 | `/mode` | Expliquer le mode simulation ou exécution |
 | `/quitter` | Fermer la session |
 
@@ -62,6 +64,8 @@ Le moteur de secours ne permet pas une conversation générale. Il reconnaît se
 ## Confidentialité
 
 Avec l’adresse Ollama par défaut (`127.0.0.1`), les demandes sont envoyées au service Ollama de ta machine. Le contexte est conservé en mémoire pendant la session et effacé avec `/nouveau` ou à la fermeture. Aucun historique de conversation n’est enregistré par le prototype.
+
+Le journal des actions est séparé de cette mémoire : il conserve les métadonnées des opérations système, mais jamais le texte des réponses conversationnelles. Utilise `--journal :memory:` pour le garder volatil.
 
 ## Terminal avec le cerveau hybride
 

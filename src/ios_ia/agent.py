@@ -1,18 +1,24 @@
-"""Orchestration de l'IA et du courtier d'actions."""
+"""Orchestration de l'IA et du service système."""
 
 from __future__ import annotations
 
 from .actions import ActionBroker
-from .models import ActionRequest, ActionResult
+from .models import ActionResult
 from .planners import PlanningError, RuleBasedPlanner
+from .service import SystemService
 
 
 class Agent:
-    SIDE_EFFECT_ACTIONS = {"open_application"}
-
-    def __init__(self, planner, broker: ActionBroker, fallback=None) -> None:
+    def __init__(
+        self,
+        planner,
+        broker: ActionBroker | None = None,
+        fallback=None,
+        service: SystemService | None = None,
+    ) -> None:
         self.planner = planner
-        self.broker = broker
+        self.service = service or SystemService(broker=broker)
+        self.broker = self.service.broker
         self.fallback = fallback if fallback is not None else RuleBasedPlanner()
 
     def reset(self) -> None:
@@ -22,25 +28,25 @@ class Agent:
         if callable(reset):
             reset()
 
-    def _dispatch(self, request: ActionRequest, confirm=None) -> ActionResult:
-        needs_confirmation = (
-            confirm is not None
-            and self.broker.execute
-            and request.name in self.SIDE_EFFECT_ACTIONS
-        )
-        if needs_confirmation and not confirm(request):
-            return ActionResult(
-                True,
-                "Action annulée : aucune application n’a été ouverte.",
-                {"cancelled": True},
-            )
-        return self.broker.dispatch(request)
+    def _brain_name(self) -> str:
+        used = getattr(self.planner, "last_used", None)
+        if used:
+            return used
+        return {
+            "OllamaPlanner": "ollama",
+            "ClaudePlanner": "claude",
+            "RuleBasedPlanner": "regles",
+        }.get(type(self.planner).__name__, "inconnu")
 
     def handle(self, text: str, confirm=None) -> ActionResult:
         try:
             request = self.planner.plan(text)
-            return self._dispatch(request, confirm)
+            return self.service.dispatch(
+                request, confirm=confirm, brain=self._brain_name()
+            )
         except PlanningError as exc:
-            result = self._dispatch(self.fallback.plan(text), confirm)
+            result = self.service.dispatch(
+                self.fallback.plan(text), confirm=confirm, brain="regles"
+            )
             result.warning = str(exc)
             return result

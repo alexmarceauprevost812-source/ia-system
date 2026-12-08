@@ -101,6 +101,16 @@ class TerminalTests(unittest.TestCase):
             terminal = self.make_terminal(agent, ["Ouvre Firefox", "/quitter"])
             terminal.run()
         self.assertTrue(any("Simulation : ouverture" in line for line in self.outputs))
+    def test_journal_and_permissions_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(StaticPlanner(), ActionBroker(root=Path(directory)))
+            terminal = self.make_terminal(
+                agent, ["/etat", "/journal", "/permissions", "/quitter"]
+            )
+            terminal.run()
+        text = "\n".join(self.outputs)
+        self.assertIn("show_settings", text)
+        self.assertIn("open_application : confirmation requise", text)
 
 
 class PaletteTests(unittest.TestCase):

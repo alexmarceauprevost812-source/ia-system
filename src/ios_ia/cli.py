@@ -9,7 +9,10 @@ import sys
 from . import __version__
 from .actions import ActionBroker
 from .agent import Agent
+from .journal import journal_from_path
+from .models import ActionRequest
 from .planners import ClaudePlanner, HybridPlanner, OllamaPlanner, RuleBasedPlanner
+from .service import SystemService
 from .terminal import TerminalIA
 
 
@@ -48,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="autoriser les ouvertures d'applications réelles",
     )
+    parser.add_argument(
+        "--journal",
+        default=os.getenv("IOS_IA_JOURNAL"),
+        help="fichier JSONL du journal des actions, ou :memory:",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     return parser
 
@@ -79,7 +87,24 @@ def create_agent(args: argparse.Namespace) -> Agent:
     broker = ActionBroker(
         execute=args.execute, provider=args.provider, model=model_label(args)
     )
-    return Agent(planner=planner, broker=broker)
+    service = SystemService(
+        broker=broker,
+        journal=journal_from_path(args.journal),
+    )
+    return Agent(planner=planner, service=service)
+
+
+def confirm_action(request: ActionRequest) -> bool:
+    """Confirmation pour une demande unique lancée avec --execute."""
+
+    application = request.arguments.get("name", "inconnue")
+    try:
+        answer = input(
+            f"L’IA demande à ouvrir {application}. Autoriser cette action ? [o/N] "
+        )
+    except EOFError:
+        return False
+    return answer.strip().lower() in {"o", "oui", "y", "yes"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -91,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     if not text:
         parser.error("la demande ne peut pas être vide")
     agent = create_agent(args)
-    result = agent.handle(text)
+    result = agent.handle(text, confirm=confirm_action if args.execute else None)
     used = getattr(agent.planner, "last_used", None)
     if used and not result.warning:
         print(f"[cerveau : {used}]", file=sys.stderr)

@@ -64,6 +64,13 @@ class ActionBrokerTests(unittest.TestCase):
         result = self.broker.dispatch(ActionRequest("respond", {"message": 42}))
         self.assertFalse(result.ok)
 
+    def test_real_broker_can_be_forced_into_simulation(self):
+        broker = ActionBroker(root=self.root, execute=True)
+        result = broker.dispatch(
+            ActionRequest("open_application", {"name": "firefox"}), execute=False
+        )
+        self.assertTrue(result.data["simulated"])
+
     def test_settings_do_not_enable_execution_by_default(self):
         result = self.broker.dispatch(ActionRequest("show_settings"))
         self.assertTrue(result.ok)

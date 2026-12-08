@@ -121,6 +121,8 @@ class TerminalIA:
             "• Écris une question ou une demande en langage naturel.\n"
             "• /etat : afficher le modèle et le mode de sécurité.\n"
             "• /nouveau : effacer le contexte de la conversation.\n"
+            "• /journal : afficher les dernières actions système.\n"
+            "• /permissions : afficher les permissions par action.\n"
             "• /mode : comprendre la simulation et l’exécution réelle.\n"
             "• /quitter : fermer le terminal.\n\n"
             "En mode simulation, aucune application n’est réellement ouverte.\n"
@@ -152,6 +154,33 @@ class TerminalIA:
         else:
             self.output_fn(self.palette.light(result.message))
 
+    def _show_journal(self) -> None:
+        events = self.agent.service.recent_actions(10)
+        if not events:
+            self.output_fn(self.palette.muted("Aucune action système journalisée."))
+            return
+        for event in reversed(events):
+            timestamp = str(event.get("timestamp", ""))[:19].replace("T", " ")
+            action = event.get("action", "inconnue")
+            status = event.get("status", "inconnu")
+            arguments = event.get("arguments", {})
+            detail = arguments.get("name") or arguments.get("path") or ""
+            suffix = f" ({detail})" if detail else ""
+            self.output_fn(
+                self.palette.muted(f"{timestamp} · {action}{suffix} · {status}")
+            )
+
+    def _show_permissions(self) -> None:
+        labels = {
+            "allow": "autorisée",
+            "confirm": "confirmation requise",
+            "deny": "refusée",
+        }
+        for action, permission in self.agent.service.policy.as_dict().items():
+            self.output_fn(
+                self.palette.muted(f"{action} : {labels.get(permission, permission)}")
+            )
+
     def _handle_command(self, command: str) -> bool:
         if command in {"/quitter", "/exit"}:
             return False
@@ -159,8 +188,14 @@ class TerminalIA:
             self._show_help()
         elif command == "/etat":
             self._print_result(
-                self.agent.broker.dispatch(ActionRequest("show_settings"))
+                self.agent.service.dispatch(
+                    ActionRequest("show_settings"), brain="terminal"
+                )
             )
+        elif command == "/journal":
+            self._show_journal()
+        elif command == "/permissions":
+            self._show_permissions()
         elif command == "/nouveau":
             self.agent.reset()
             self.output_fn(self.palette.muted("Nouvelle conversation : le contexte a été effacé."))
