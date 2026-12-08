@@ -56,6 +56,12 @@ Actions disponibles :
 - lexos_capture : prendre une capture de tout l'écran (LexOS).
   arguments : {}
 - open_folder : ouvrir un dossier personnel.
+- open_espace : ouvrir un fichier de « Mon espace » ; arguments {"name": "nom exact du fichier"}.
+  Les fichiers joints sont indiqués dans le message entre crochets ; tu ne vois pas leur contenu.
+- agenda_list : voir l'agenda d'un jour ; arguments {"jour": "aujourd'hui" | "demain" | "JJ/MM"}.
+- agenda_add : ajouter un événement à l'agenda ; arguments {"titre": "...", "jour": "aujourd'hui" | "demain" | "JJ/MM",
+  "heure": "14:30" (facultatif), "rappel": 15 | 30 | 60 | 120 (minutes avant, facultatif)}.
+- use_connexion : lancer une application que l'utilisateur a branchée ; arguments {"name": "nom de la connexion"}.
   arguments : {"name": "telechargements", "documents", "images", "bureau", "videos" ou "musique"}
 
 Choisis une seule action. N'invente aucune autre action ou application.
@@ -320,6 +326,17 @@ class RuleBasedPlanner:
 
     def plan(self, text: str) -> ActionRequest:
         normalized = self._normalize(text).strip()
+        attached = re.search(r"\[Fichiers joints dans Mon espace : (.+?) \(", text)
+        if attached and re.search(r"\b(?:ouvre|ouvrir|montre|affiche|joue|lis)\b", normalized):
+            return ActionRequest("open_espace", {"name": attached.group(1).strip()})
+        if re.search(r"\b(agenda|calendrier)\b", normalized) or re.search(
+                r"qu.?est.ce que j.?ai (?:a faire )?(aujourd.?hui|demain)", normalized):
+            jour = "demain" if "demain" in normalized else "aujourd'hui"
+            date_match = re.search(r"\b(\d{1,2}/\d{1,2}(?:/\d{2,4})?)\b", normalized)
+            return ActionRequest("agenda_list", {"jour": date_match.group(1) if date_match else jour})
+        connexion = re.search(r"\b(?:lance|ouvre|demarre)\b\s+(?:ma |la )?connexion\s+(.+)$", normalized)
+        if connexion:
+            return ActionRequest("use_connexion", {"name": connexion.group(1).strip()})
         folder_match = re.search(
             r"\b(?:ouvre|ouvrir)\b.*?\b(telechargements?|documents?|images|photos|bureau|videos?|musique)\b",
             normalized,

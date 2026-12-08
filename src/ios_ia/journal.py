@@ -41,6 +41,9 @@ def safe_arguments(action: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return {"theme": theme[:40]} if isinstance(theme, str) else {}
     if action == "lexos_luminosite" and isinstance(arguments.get("niveau"), int):
         return {"niveau": arguments["niveau"]}
+    if action == "use_connexion" and isinstance(arguments.get("name"), str):
+        return {"name": arguments["name"][:60]}
+    # open_espace : le nom du fichier peut être personnel, il n'est pas gardé.
     if action == "open_folder" and isinstance(arguments.get("name"), str):
         return {"name": arguments["name"][:40]}
     # find_files : la recherche ressemble à une conversation, elle n'est pas gardée.

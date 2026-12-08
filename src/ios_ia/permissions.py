@@ -39,12 +39,18 @@ DEFAULT_PERMISSIONS = {
     # LexOS : luminosité (10 à 100 %) et capture d'écran, sans danger et réversibles.
     "lexos_luminosite": Permission.ALLOW,
     "lexos_capture": Permission.ALLOW,
+    # Mon espace et Connexions : toujours avec ta permission.
+    "open_espace": Permission.CONFIRM,
+    "use_connexion": Permission.CONFIRM,
+    # Agenda (le même que LexOS Gamer) : lire sans demander, écrire avec ta permission.
+    "agenda_list": Permission.ALLOW,
+    "agenda_add": Permission.CONFIRM,
 }
 
 # Actions qui touchent au système : simulées tant que --execute n'est pas activé.
 SIDE_EFFECT_ACTIONS = frozenset(
     {"open_application", "set_wallpaper", "organize_downloads", "undo_organize", "open_folder",
-     "lexos_luminosite", "lexos_capture"}
+     "lexos_luminosite", "lexos_capture", "open_espace", "use_connexion", "agenda_add"}
 )
 
 

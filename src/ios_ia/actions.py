@@ -20,7 +20,7 @@ from .apparence import (
     normalize_theme,
 )
 from .models import ActionRequest, ActionResult
-from . import pouvoirs
+from . import agenda, espace, pouvoirs
 
 
 def json_load_list(path: Path) -> list:
@@ -81,6 +81,10 @@ class ActionBroker:
         lexos_runner=None,
         brightness_checker=None,
         in_wsl=None,
+        espace_folder: Path | str | None = None,
+        connexions_folder: Path | str | None = None,
+        file_opener=None,
+        connexion_launcher=None,
     ) -> None:
         self.root = Path(root or Path.cwd()).resolve()
         self.execute = execute
@@ -100,6 +104,10 @@ class ActionBroker:
         self.lexos_runner = lexos_runner or pouvoirs.run_lexos_command
         self.brightness_checker = brightness_checker or pouvoirs.verify_brightness
         self.in_wsl = pouvoirs.running_in_wsl() if in_wsl is None else in_wsl
+        self.espace_folder = Path(espace_folder) if espace_folder else None
+        self.connexions_folder = Path(connexions_folder) if connexions_folder else None
+        self.file_opener = file_opener or espace.open_path
+        self.connexion_launcher = connexion_launcher or espace.launch_connexion
 
     def dispatch(
         self, request: ActionRequest, execute: bool | None = None
@@ -119,6 +127,14 @@ class ActionBroker:
             return self._lexos_capture(request.arguments, execute=execute)
         if request.name == "open_folder":
             return self._open_folder(request.arguments, execute=execute)
+        if request.name == "agenda_list":
+            return self._agenda_list(request.arguments)
+        if request.name == "agenda_add":
+            return self._agenda_add(request.arguments, execute=execute)
+        if request.name == "open_espace":
+            return self._open_espace(request.arguments, execute=execute)
+        if request.name == "use_connexion":
+            return self._use_connexion(request.arguments, execute=execute)
         if request.name == "organize_downloads":
             return self._organize_downloads(request.arguments, execute=execute)
         if request.name == "undo_organize":
@@ -133,6 +149,79 @@ class ActionBroker:
                 f"Action refusée : {request.name!r} n'est pas autorisée."
             )
         return handler(request.arguments)
+
+    @staticmethod
+    def _agenda_day(text) -> "agenda.date":
+        today = agenda.date.today()
+        cleaned = (text or "").strip().lower() if isinstance(text, str) else ""
+        if cleaned in {"", "aujourd'hui", "aujourd’hui", "aujourdhui", "today"}:
+            return today
+        if cleaned == "demain":
+            return today + agenda.timedelta(days=1)
+        if cleaned in {"apres-demain", "après-demain"}:
+            return today + agenda.timedelta(days=2)
+        return agenda.parse_day(cleaned, today)
+
+    def _agenda_list(self, arguments: dict[str, Any]) -> ActionResult:
+        try:
+            day = self._agenda_day(arguments.get("jour"))
+        except (ValueError, TypeError):
+            return ActionResult(False, "Je n'ai pas compris le jour (ex. : demain, 20/12).")
+        return ActionResult(True, agenda.format_day(day))
+
+    def _agenda_add(self, arguments: dict[str, Any], execute: bool | None = None) -> ActionResult:
+        title = arguments.get("titre")
+        if not isinstance(title, str) or not title.strip():
+            return ActionResult(False, "Il manque le nom de l'événement.")
+        heure = arguments.get("heure") or ""
+        rappel = arguments.get("rappel", 15)
+        try:
+            day = self._agenda_day(arguments.get("jour"))
+            heure_ok = agenda.parse_time(heure) if isinstance(heure, str) and heure.strip() else ""
+            reminders = [int(rappel)] if heure_ok and rappel in {15, 30, 60, 120} else []
+        except (ValueError, TypeError):
+            return ActionResult(False, "Je n'ai pas compris le jour ou l'heure (ex. : 20/12 à 14 h).")
+        quand = f"{agenda.date_longue(day)}" + (f" à {heure_ok}" if heure_ok else "")
+        if not (self.execute if execute is None else execute):
+            return ActionResult(True, f"Simulation : « {title.strip()} » le {quand}. Ajoute --execute pour l'écrire.",
+                                {"simulated": True})
+        agenda.add(day, heure_ok, title.strip()[:120], reminders)
+        rappel_txt = f" Rappel {agenda.label(reminders[0])} avant." if reminders else ""
+        return ActionResult(True, f"Ajouté à l'agenda : « {title.strip()} », {quand}.{rappel_txt}",
+                            {"simulated": False})
+
+    def _open_espace(self, arguments: dict[str, Any], execute: bool | None = None) -> ActionResult:
+        name = arguments.get("name")
+        item = espace.espace_item(name, self.espace_folder) if isinstance(name, str) else None
+        if item is None:
+            names = ", ".join(i["name"] for i in espace.list_espace(self.espace_folder)[:10]) or "vide"
+            return ActionResult(False, f"Ce fichier n'est pas dans Mon espace. Mon espace : {names}.")
+        if item.suffix.lower() in espace.EXECUTABLE_SUFFIXES:
+            return ActionResult.refusal(
+                f"Ouverture refusée : {item.name} est un programme ou un script. Ouvre-le toi-même si tu lui fais confiance."
+            )
+        if not (self.execute if execute is None else execute):
+            return ActionResult(True, f"Simulation : ouverture de {item.name}. Ajoute --execute pour l'autoriser.",
+                                {"simulated": True})
+        error = self.file_opener(item)
+        if error:
+            return ActionResult(False, error)
+        return ActionResult(True, f"J'ouvre {item.name} ({espace.kind_of(item)}).", {"simulated": False})
+
+    def _use_connexion(self, arguments: dict[str, Any], execute: bool | None = None) -> ActionResult:
+        if set(arguments) - {"name", "_apercu"}:
+            return ActionResult.refusal("Connexion refusée : seul le nom de la connexion est accepté.")
+        connexion = espace.find_connexion(arguments.get("name"), self.connexions_folder)
+        if connexion is None:
+            names = ", ".join(c["nom"] for c in espace.list_connexions(self.connexions_folder)) or "aucune"
+            return ActionResult(False, f"Connexion inconnue. Tes connexions : {names}.")
+        if not (self.execute if execute is None else execute):
+            return ActionResult(True, f"Simulation : lancement de « {connexion['nom']} ». Ajoute --execute pour l'autoriser.",
+                                {"simulated": True})
+        error = self.connexion_launcher(connexion)
+        if error:
+            return ActionResult(False, error)
+        return ActionResult(True, f"« {connexion['nom']} » est lancé.", {"simulated": False})
 
     @staticmethod
     def _respond(arguments: dict[str, Any]) -> ActionResult:
