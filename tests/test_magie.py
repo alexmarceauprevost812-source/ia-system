@@ -173,12 +173,29 @@ class MagicServiceTests(unittest.TestCase):
         self.turn_on()
         target = Path(self.tmp.name) / "a-effacer.txt"
         target.write_text("x")
-        result = self.ask(f"rm {target}")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": self.tmp.name}):
+            result = self.ask(f"rm {target}")
         self.assertTrue(result.ok, result.message)
         self.assertFalse(target.exists())
         self.assertEqual(self.asked[0].arguments["_couleur"], "rouge")
         self.assertIn("🔴", self.asked[0].arguments["_apercu"])
-        self.assertIn("Attention", self.asked[0].arguments["_apercu"])
+        self.ask("kill -0 999999")
+        self.assertIn("Attention", self.asked[1].arguments["_apercu"])
+
+    def test_simple_delete_goes_to_trash(self):
+        self.turn_on()
+        target = Path(self.tmp.name) / "dossier à garder"
+        target.mkdir()
+        (target / "x.txt").write_text("x")
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": self.tmp.name}):
+            result = self.ask(f'Remove-Item -LiteralPath "{target}" -Recurse -Confirm:$false')
+        self.assertTrue(result.ok, result.message)
+        self.assertFalse(target.exists())
+        self.assertIn("CORBEILLE", self.asked[0].arguments["_apercu"])
+        trashed = Path(self.tmp.name) / "Trash" / "files" / "dossier à garder" / "x.txt"
+        self.assertTrue(trashed.exists())
+        info = (Path(self.tmp.name) / "Trash" / "info" / "dossier à garder.trashinfo").read_text()
+        self.assertIn("Path=", info)
 
     def test_red_refused_when_not_signed(self):
         self.turn_on()
@@ -220,6 +237,20 @@ class MagicServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrashTargetTests(unittest.TestCase):
+    def test_simple_deletes(self):
+        home = Path.home()
+        self.assertEqual(magie.trash_targets("rm notes.txt"), [home / "notes.txt"])
+        self.assertEqual(magie.trash_targets("rm -rf ~/Projets/vieux"), [home / "Projets" / "vieux"])
+        self.assertEqual(magie.trash_targets('Remove-Item -LiteralPath "/tmp/a b" -Recurse -Confirm:$false'),
+                         [Path("/tmp/a b")])
+        self.assertEqual(magie.trash_targets("rm /tmp/a /tmp/b"), [Path("/tmp/a"), Path("/tmp/b")])
+
+    def test_not_simple(self):
+        for cmd in ("ls", "rm a; ls", "rm a && echo x", "rm *.txt", "rm $X", "kill 3", "rm -rf", "echo rm a"):
+            self.assertIsNone(magie.trash_targets(cmd), cmd)
 
 
 class SignatureTests(unittest.TestCase):

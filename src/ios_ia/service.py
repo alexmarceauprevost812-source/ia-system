@@ -132,7 +132,10 @@ class SystemService:
                 f"Commande refusée ({magie.LABELS[color]} : {reason}). Même avec ta signature, "
                 f"ios-ia ne fera jamais ça.\nCommande proposée : {command.strip()[:300]}"), "refusee", brain)
         head = f"{magie.LABELS[color]} — {why.strip()[:200] or reason}"
-        if color == magie.RED:
+        trash = magie.trash_targets(command) if color == magie.RED else None
+        if trash:
+            head += "\n🗑️ ios-ia l'envoie à la CORBEILLE (récupérable), il ne l'efface pas pour de bon."
+        elif color == magie.RED:
             head += f"\nAttention : {reason}. Ça ne se défait pas toujours."
         details = f"{head}\n$ {command.strip()}"
         if not self.broker.execute:
@@ -146,7 +149,7 @@ class SystemService:
         if not confirm(shown):
             return self._finish(request, ActionResult(True, "Commande annulée : rien n'a été exécuté.",
                                                       {"cancelled": True}), "annulee", brain)
-        ok, output = magie.run(command)
+        ok, output = magie.to_trash(trash) if trash else magie.run(command)
         mark = "✓" if ok else "✗"
         return self._finish(request, ActionResult(ok, f"{mark} $ {command.strip()}\n{output}", {"couleur": color}),
                             "autorisee", brain)

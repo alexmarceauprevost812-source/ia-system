@@ -292,3 +292,96 @@ def run(command: str, timeout: int = TIMEOUT_S) -> tuple[bool, str]:
     if len(output) > MAX_OUTPUT:
         output = output[:MAX_OUTPUT] + f"\n… ({len(output) - MAX_OUTPUT} caractères de plus, coupés)"
     return done.returncode == 0, output
+
+
+# --- Corbeille : effacer = mettre à la corbeille (récupérable) --------------------------
+
+_DELETE_PROGRAMS = {"rm", "rmdir", "del", "erase", "rd", "remove-item", "ri", "unlink"}
+_DELETE_FLAG = re.compile(r"(-[\w:$]+|/[sqfa]|/s/q)$", re.I)
+
+
+def trash_targets(command: str) -> list[Path] | None:
+    """Si la commande efface SEULEMENT des fichiers précis, la liste de ces fichiers ; sinon None.
+
+    ios-ia fait alors le travail lui-même en les envoyant à la corbeille, au lieu de
+    laisser la commande effacer pour de bon.
+    """
+    text = command.strip()
+    if re.search(r"[|;&<>`*?]|\$(?!(true|false|null)\b)", text, re.I):
+        return None
+    tokens = re.findall(r'"[^"]*"|\'[^\']*\'|\S+', text)
+    if not tokens or tokens[0].lower() not in _DELETE_PROGRAMS:
+        return None
+    paths = []
+    for token in tokens[1:]:
+        bare = token.strip("'\"")
+        if token[0] not in "'\"" and _DELETE_FLAG.fullmatch(token) and not (os.name != "nt" and token.startswith("/")
+                                                                              and len(token) > 3):
+            continue
+        if bare.lower() in {"-literalpath", "-path"}:
+            continue
+        path = Path(os.path.expanduser(bare))
+        if not path.is_absolute():
+            path = Path.home() / path
+        paths.append(path)
+    return paths or None
+
+
+def _trash_windows(path: Path) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+    FO_DELETE, FOF_SILENT, FOF_NOCONFIRMATION, FOF_ALLOWUNDO, FOF_NOERRORUI = 3, 0x4, 0x10, 0x40, 0x400
+    op = SHFILEOPSTRUCTW(None, FO_DELETE, str(path) + "\0", None,
+                         FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI, False, None, None)
+    code = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    if code != 0 or op.fAnyOperationsAborted:
+        raise OSError(f"la corbeille de Windows a refusé (code {code})")
+
+
+def _trash_freedesktop(path: Path) -> None:
+    """La corbeille Linux standard (celle que voit le gestionnaire de fichiers)."""
+    from datetime import datetime
+    from urllib.parse import quote
+
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "Trash"
+    files, info = base / "files", base / "info"
+    files.mkdir(parents=True, exist_ok=True)
+    info.mkdir(parents=True, exist_ok=True)
+    name, n = path.name, 1
+    while (files / name).exists() or (info / f"{name}.trashinfo").exists():
+        n += 1
+        name = f"{path.stem}.{n}{path.suffix}"
+    (info / f"{name}.trashinfo").write_text(
+        f"[Trash Info]\nPath={quote(str(path.resolve()))}\nDeletionDate={datetime.now():%Y-%m-%dT%H:%M:%S}\n",
+        encoding="utf-8")
+    try:
+        shutil.move(str(path), str(files / name))
+    except OSError:
+        (info / f"{name}.trashinfo").unlink(missing_ok=True)
+        raise
+
+
+def to_trash(paths: list[Path]) -> tuple[bool, str]:
+    lines, ok = [], True
+    for path in paths:
+        if not path.exists() and not path.is_symlink():
+            ok = False
+            lines.append(f"✗ introuvable : {path}")
+            continue
+        try:
+            if os.name == "nt":
+                _trash_windows(path)
+            else:
+                _trash_freedesktop(path)
+            lines.append(f"🗑️ à la corbeille : {path}")
+        except OSError as exc:
+            ok = False
+            lines.append(f"✗ {path} : {exc}")
+    lines.append("Tu peux le récupérer dans la corbeille." if ok else "Rien n'a été effacé pour de bon.")
+    return ok, "\n".join(lines)
