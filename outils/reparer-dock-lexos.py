@@ -19,6 +19,8 @@ from pathlib import Path
 RACINE = Path(sys.argv[sys.argv.index("--racine") + 1]) if "--racine" in sys.argv else Path("/usr/lib/lexos")
 APPLIS = RACINE / "bureau" / "applis.py"
 SETTINGS = RACINE / "settings.py"
+SERVEUR = RACINE / "bureau" / "serveur.py"
+REGLAGES = RACINE / "bureau" / "reglages.py"
 MARQUE = "# ios-ia : réparation du dock (8 déc. 2026)"
 
 AIDES_APPLIS = '''
@@ -118,6 +120,37 @@ ETAT_DOCK = '''
 '''
 
 
+SUIVRE_PLANK = '''
+''' + MARQUE + '''
+#  Plank suit l'interface : démon → un seul dock (Plank éteint) ; moteur → Plank lancé.
+def _ios_ia_suivre_plank():
+    import shutil as _sh, subprocess as _sp, threading as _th, time as _t
+    def boucle():
+        _t.sleep(5)          # après le démarrage du bureau (qui éteignait Plank)
+        avant = None
+        while True:
+            try:
+                interface = reglages.lire().get("interface", "demon")
+            except Exception:
+                interface = avant
+            if interface != avant and interface is not None:
+                try:
+                    if interface == "demon":
+                        _sp.run(["pkill", "-u", str(os.getuid()), "-x", "plank"], capture_output=True, timeout=5)
+                    elif _sh.which("plank") and _sp.run(["pgrep", "-u", str(os.getuid()), "-x", "plank"],
+                                                        capture_output=True, timeout=5).returncode != 0:
+                        _sp.Popen(["plank"], stdin=_sp.DEVNULL, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
+                                  start_new_session=True)
+                except Exception:
+                    pass
+                avant = interface
+            _t.sleep(2)
+    _th.Thread(target=boucle, daemon=True).start()
+
+
+'''
+
+
 def sauver(fichier: Path) -> None:
     copie = fichier.with_name(fichier.name + ".avant-reparation")
     if not copie.exists():
@@ -161,8 +194,38 @@ def reparer_settings() -> str:
     return "réparé"
 
 
+def reparer_serveur() -> str:
+    texte = SERVEUR.read_text(encoding="utf-8")
+    if MARQUE in texte or "def suivre_plank(" in texte:
+        return "déjà réparé"
+    fin = 'if __name__ == "__main__":'
+    if fin not in texte or "sys.exit(main())" not in texte or "import reglages" not in texte:
+        return "ÉCHEC : démarrage du bureau introuvable — rien n'a été changé"
+    texte = texte.replace(fin, SUIVRE_PLANK + fin, 1)
+    texte = texte.replace("sys.exit(main())", "_ios_ia_suivre_plank()\n    sys.exit(main())", 1)
+    for besoin in ("import os",):
+        if besoin + "\n" not in texte:
+            texte = texte.replace("import sys\n", "import sys\n" + besoin + "\n", 1)
+    compile(texte, str(SERVEUR), "exec")
+    sauver(SERVEUR)
+    SERVEUR.write_text(texte, encoding="utf-8")
+    return "réparé"
+
+
+def demon_par_defaut() -> str:
+    """Le démon (thème Pro) devient le bureau par défaut ; le moteur reste au choix."""
+    texte = REGLAGES.read_text(encoding="utf-8")
+    nouveau = texte.replace('"interface": "moteur",', '"interface": "demon",', 1)
+    if nouveau == texte:
+        return "déjà le défaut" if '"interface": "demon",' in texte else "laissé tel quel"
+    compile(nouveau, str(REGLAGES), "exec")
+    sauver(REGLAGES)
+    REGLAGES.write_text(nouveau, encoding="utf-8")
+    return "réparé"
+
+
 def annuler() -> None:
-    for fichier in (APPLIS, SETTINGS):
+    for fichier in (APPLIS, SETTINGS, SERVEUR, REGLAGES):
         copie = fichier.with_name(fichier.name + ".avant-reparation")
         if copie.exists():
             shutil.copy2(copie, fichier)
@@ -173,14 +236,16 @@ def main() -> int:
     if "--annuler" in sys.argv:
         annuler()
         return 0
-    manque = [str(f) for f in (APPLIS, SETTINGS) if not f.is_file()]
+    manque = [str(f) for f in (APPLIS, SETTINGS, SERVEUR, REGLAGES) if not f.is_file()]
     if manque:
         print("Fichiers LexOS introuvables : " + ", ".join(manque))
         print("Le bureau LexOS moteur n'est peut-être pas installé à cet endroit dans ce Portail.")
         return 1
     try:
         resultats = {"Dock qui ouvre les applis (bureau/applis.py)": reparer_applis(),
-                     "Dock à droite dans les Paramètres (settings.py)": reparer_settings()}
+                     "Dock à droite dans les Paramètres (settings.py)": reparer_settings(),
+                     "Un seul dock : Plank suit l'interface (bureau/serveur.py)": reparer_serveur(),
+                     "Démon par défaut, moteur au choix (bureau/reglages.py)": demon_par_defaut()}
     except PermissionError:
         print("Il faut les droits d'administration : relance avec sudo.")
         return 1
