@@ -5,7 +5,7 @@ from __future__ import annotations
 from .actions import ActionBroker
 from .journal import MemoryJournal, build_event
 from .models import ActionRequest, ActionResult
-from .permissions import Permission, PermissionPolicy
+from .permissions import SIDE_EFFECT_ACTIONS, Permission, PermissionPolicy
 
 
 class SystemService:
@@ -37,7 +37,7 @@ class SystemService:
             )
             return self._finish(request, result, "refusee", brain)
 
-        if request.name == "open_application" and not self.broker.execute:
+        if request.name in SIDE_EFFECT_ACTIONS and not self.broker.execute:
             result = self.broker.dispatch(request, execute=False)
             return self._finish(request, result, "simulation", brain)
 
@@ -53,7 +53,7 @@ class SystemService:
             if not confirm(request):
                 result = ActionResult(
                     True,
-                    "Action annulée : aucune application n’a été ouverte.",
+                    "Action annulée : rien n’a été modifié.",
                     {"cancelled": True},
                 )
                 return self._finish(request, result, "annulee", brain)

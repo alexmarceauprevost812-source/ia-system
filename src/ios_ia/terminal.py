@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable
 
 from .agent import Agent
+from .apparence import DEFAULT_THEME, THEMES
 from .models import ActionRequest, ActionResult
 
 
@@ -31,8 +32,16 @@ def _enable_windows_colors() -> bool:
 class Palette:
     """Couleurs du terminal, tirées de docs/DESIGN.md (noir et orange)."""
 
-    def __init__(self, enabled: bool) -> None:
+    def __init__(self, enabled: bool, theme: str = DEFAULT_THEME) -> None:
         self.enabled = enabled
+        self.theme = theme
+
+    def use_theme(self, theme: str) -> None:
+        if theme in THEMES:
+            self.theme = theme
+
+    def _color(self, role: str) -> tuple[int, int, int]:
+        return THEMES.get(self.theme, THEMES[DEFAULT_THEME])[role]
 
     @classmethod
     def auto(cls) -> Palette:
@@ -50,11 +59,11 @@ class Palette:
         weight = "\033[1m" if bold else ""
         return f"{weight}\033[38;2;{red};{green};{blue}m{text}\033[0m"
 
-    def accent(self, text: str) -> str:  # #FF7A00
-        return self._paint(text, (255, 122, 0), bold=True)
+    def accent(self, text: str) -> str:  # orange #FF7A00 par défaut
+        return self._paint(text, self._color("accent"), bold=True)
 
-    def light(self, text: str) -> str:  # #FFB25B
-        return self._paint(text, (255, 178, 91))
+    def light(self, text: str) -> str:  # orange clair #FFB25B par défaut
+        return self._paint(text, self._color("light"))
 
     def sky(self, text: str) -> str:  # bleu ciel, pour Ollama
         return self._paint(text, (135, 206, 250))
@@ -62,8 +71,8 @@ class Palette:
     def sky_muted(self, text: str) -> str:
         return self._paint(text, (90, 150, 190))
 
-    def muted(self, text: str) -> str:  # orange sombre, pour les indications
-        return self._paint(text, (176, 104, 40))
+    def muted(self, text: str) -> str:  # couleur sombre du thème, pour les indications
+        return self._paint(text, self._color("muted"))
 
     def warning(self, text: str) -> str:
         return self._paint(text, (255, 80, 40), bold=True)
@@ -73,7 +82,9 @@ class Palette:
 
         if not self.enabled:
             return text
-        return f"\033[1m\033[38;2;255;122;0m{text}\033[0m\033[38;2;255;178;91m"
+        ar, ag, ab = self._color("accent")
+        lr, lg, lb = self._color("light")
+        return f"\033[1m\033[38;2;{ar};{ag};{ab}m{text}\033[0m\033[38;2;{lr};{lg};{lb}m"
 
     def reset(self) -> str:
         return "\033[0m" if self.enabled else ""
@@ -96,6 +107,12 @@ class TerminalIA:
             interactive = input_fn is input and output_fn is print
             palette = Palette.auto() if interactive else Palette(False)
         self.palette = palette
+        self._sync_theme()
+
+    def _sync_theme(self) -> None:
+        appearance = getattr(self.agent.broker, "appearance", None)
+        if appearance is not None:
+            self.palette.use_theme(appearance.theme())
 
     def _ask(self, question: str) -> str:
         try:
@@ -111,7 +128,10 @@ class TerminalIA:
         self.output_fn(p.accent("ios-ia — Terminal IA"))
         self.output_fn(p.light("Parle naturellement à l’IA. Tape /aide pour être guidé."))
         self.output_fn(
-            p.muted("Exemples : « Bonjour », « Liste les fichiers », « Ouvre Firefox ».")
+            p.muted(
+                "Exemples : « Bonjour », « Liste les fichiers », « Ouvre Firefox », "
+                "« Mets le thème vert »."
+            )
         )
         self._show_mode()
 
@@ -124,9 +144,12 @@ class TerminalIA:
             "• /journal : afficher les dernières actions système.\n"
             "• /permissions : afficher les permissions par action.\n"
             "• /mode : comprendre la simulation et l’exécution réelle.\n"
+            "• /themes : voir les thèmes de couleur disponibles.\n"
             "• /quitter : fermer le terminal.\n\n"
-            "En mode simulation, aucune application n’est réellement ouverte.\n"
-            "Avec --execute, le terminal demande ton autorisation avant chaque ouverture."
+            "Mets ios-ia à ton image : « mets le thème bleu ciel » ou\n"
+            "« change mon fond d'écran pour lac.png » (image dans le dossier de travail).\n\n"
+            "En mode simulation, rien n’est réellement modifié sur ton bureau.\n"
+            "Avec --execute, le terminal demande ton autorisation avant chaque action réelle."
         ))
 
     def _show_mode(self) -> None:
@@ -139,10 +162,17 @@ class TerminalIA:
                 "Mode : simulation. Utilise ios-ia --execute pour les actions réelles."
             ))
 
+    @staticmethod
+    def describe(request: ActionRequest) -> str:
+        if request.name == "open_application":
+            return f"ouvrir {request.arguments.get('name', 'inconnue')}"
+        if request.name == "set_wallpaper":
+            return f"changer ton fond d'écran pour {request.arguments.get('path', '?')}"
+        return f"faire l'action {request.name}"
+
     def _confirm(self, request: ActionRequest) -> bool:
-        application = request.arguments.get("name", "inconnue")
         answer = self._ask(
-            f"L’IA demande à ouvrir {application}. Autoriser cette action ? [o/N] "
+            f"L’IA demande à {self.describe(request)}. Autoriser cette action ? [o/N] "
         )
         return answer.strip().lower() in {"o", "oui", "y", "yes"}
 
@@ -201,6 +231,12 @@ class TerminalIA:
             self.output_fn(self.palette.muted("Nouvelle conversation : le contexte a été effacé."))
         elif command == "/mode":
             self._show_mode()
+        elif command == "/themes":
+            current = self.palette.theme
+            for name in THEMES:
+                preview = Palette(self.palette.enabled, name).accent(f"■ {name}")
+                marker = "  ← actuel" if name == current else ""
+                self.output_fn(preview + self.palette.muted(marker))
         else:
             self.output_fn(self.palette.muted("Commande inconnue. Tape /aide pour voir les commandes."))
         return True
@@ -218,6 +254,8 @@ class TerminalIA:
                         break
                     continue
                 result = self.agent.handle(text, confirm=self._confirm)
+                if result.ok and "theme" in result.data:
+                    self._sync_theme()
                 used = getattr(self.agent.planner, "last_used", None)
                 if result.warning:
                     used = None

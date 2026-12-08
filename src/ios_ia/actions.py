@@ -7,6 +7,14 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from .apparence import (
+    THEMES,
+    WALLPAPER_EXTENSIONS,
+    AppearanceStore,
+    MemoryAppearanceStore,
+    apply_wallpaper,
+    normalize_theme,
+)
 from .models import ActionRequest, ActionResult
 
 
@@ -27,11 +35,15 @@ class ActionBroker:
         execute: bool = False,
         provider: str = "ollama",
         model: str | None = "llama3.2:3b",
+        appearance: AppearanceStore | None = None,
+        wallpaper_applier=None,
     ) -> None:
         self.root = Path(root or Path.cwd()).resolve()
         self.execute = execute
         self.provider = provider
         self.model = model
+        self.appearance = appearance if appearance is not None else MemoryAppearanceStore()
+        self.wallpaper_applier = wallpaper_applier or apply_wallpaper
 
     def dispatch(
         self, request: ActionRequest, execute: bool | None = None
@@ -40,9 +52,12 @@ class ActionBroker:
             "respond": self._respond,
             "list_files": self._list_files,
             "show_settings": self._show_settings,
+            "set_theme": self._set_theme,
         }
         if request.name == "open_application":
             return self._open_application(request.arguments, execute=execute)
+        if request.name == "set_wallpaper":
+            return self._set_wallpaper(request.arguments, execute=execute)
         handler = handlers.get(request.name)
         if handler is None:
             return ActionResult(
@@ -131,6 +146,56 @@ class ActionBroker:
             {"path": str(candidate), "entries": names, "total": len(entries)},
         )
 
+    def _set_theme(self, arguments: dict[str, Any]) -> ActionResult:
+        raw = arguments.get("theme")
+        if not isinstance(raw, str):
+            return ActionResult(False, "Le nom du thème est invalide.")
+        theme = normalize_theme(raw)
+        if theme is None:
+            choices = ", ".join(THEMES)
+            return ActionResult(
+                False, f"Thème inconnu : {raw[:40]!r}. Thèmes disponibles : {choices}."
+            )
+        try:
+            self.appearance.set_theme(theme)
+        except OSError as exc:
+            return ActionResult(False, f"Impossible d'enregistrer le thème : {exc}")
+        return ActionResult(True, f"Thème « {theme} » appliqué à ios-ia.", {"theme": theme})
+
+    def _set_wallpaper(
+        self, arguments: dict[str, Any], execute: bool | None = None
+    ) -> ActionResult:
+        raw_path = arguments.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            return ActionResult(False, "Le chemin de l'image est invalide.")
+        candidate = (self.root / raw_path).resolve()
+        try:
+            candidate.relative_to(self.root)
+        except ValueError:
+            return ActionResult(False, "Accès refusé en dehors du dossier de travail.")
+        if candidate.suffix.lower() not in WALLPAPER_EXTENSIONS:
+            allowed = ", ".join(sorted(WALLPAPER_EXTENSIONS))
+            return ActionResult(False, f"Format refusé. Formats acceptés : {allowed}.")
+        if not candidate.is_file():
+            return ActionResult(False, f"Image introuvable : {raw_path[:200]}")
+        execution_allowed = self.execute if execute is None else execute
+        if not execution_allowed:
+            return ActionResult(
+                True,
+                f"Simulation : fond d'écran {candidate.name}. Ajoute --execute pour l'appliquer.",
+                {"wallpaper": str(candidate), "simulated": True},
+            )
+        error = self.wallpaper_applier(candidate)
+        if error:
+            return ActionResult(False, error)
+        try:
+            self.appearance.set_wallpaper(candidate)
+        except OSError:
+            pass
+        return ActionResult(
+            True, f"Fond d'écran changé : {candidate.name}.", {"wallpaper": str(candidate)}
+        )
+
     def _show_settings(self, arguments: dict[str, Any]) -> ActionResult:
         if arguments:
             return ActionResult(False, "Cette action n'accepte aucun argument.")
@@ -139,13 +204,15 @@ class ActionBroker:
             "model": self.model if self.provider != "regles" else None,
             "execute": self.execute,
             "root": str(self.root),
+            "theme": self.appearance.theme(),
         }
         return ActionResult(
             True,
             (
                 f"IA : {data['provider']}\nModèle : {data['model'] or 'aucun'}\n"
                 f"Exécution réelle : {'oui' if self.execute else 'non'}\n"
-                f"Dossier de travail : {data['root']}"
+                f"Dossier de travail : {data['root']}\n"
+                f"Thème : {data['theme']}"
             ),
             data,
         )

@@ -18,7 +18,14 @@ DEFAULT_PERMISSIONS = {
     "list_files": Permission.ALLOW,
     "show_settings": Permission.ALLOW,
     "open_application": Permission.CONFIRM,
+    # Le thème ne touche que la configuration d'ios-ia : autorisé.
+    "set_theme": Permission.ALLOW,
+    # Le fond d'écran modifie le bureau : confirmation obligatoire.
+    "set_wallpaper": Permission.CONFIRM,
 }
+
+# Actions qui touchent au système : simulées tant que --execute n'est pas activé.
+SIDE_EFFECT_ACTIONS = frozenset({"open_application", "set_wallpaper"})
 
 
 class PermissionPolicy:

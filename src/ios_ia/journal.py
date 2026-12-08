@@ -35,7 +35,10 @@ def safe_arguments(action: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if action == "open_application":
         name = arguments.get("name")
         return {"name": name[:80]} if isinstance(name, str) else {}
-    if action == "list_files":
+    if action == "set_theme":
+        theme = arguments.get("theme")
+        return {"theme": theme[:40]} if isinstance(theme, str) else {}
+    if action in {"list_files", "set_wallpaper"}:
         path = arguments.get("path", ".")
         return {"path": path[:200]} if isinstance(path, str) else {}
     return {}

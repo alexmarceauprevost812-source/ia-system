@@ -13,6 +13,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .apparence import normalize_theme
 from .models import ActionRequest
 
 
@@ -33,6 +34,10 @@ Actions disponibles :
   arguments : {"path": "."}
 - show_settings : afficher la configuration non sensible.
   arguments : {}
+- set_theme : changer les couleurs d'ios-ia.
+  arguments : {"theme": "orange", "bleu-ciel", "vert", "violet", "rouge" ou "blanc"}
+- set_wallpaper : changer le fond d'écran avec une image du dossier de travail.
+  arguments : {"path": "nom-de-l-image.png"}
 
 Choisis une seule action. N'invente aucune autre action ou application.
 Pour une demande ambiguë ou une conversation générale, utilise respond.
@@ -297,6 +302,17 @@ class RuleBasedPlanner:
             return ActionRequest(
                 "open_application", {"name": open_match.group(1)}
             )
+        wallpaper_match = re.search(
+            r"fond d.?ecran\D*?([\w.\-/]+\.(?:png|jpe?g|webp|bmp))", normalized
+        )
+        if wallpaper_match:
+            return ActionRequest("set_wallpaper", {"path": wallpaper_match.group(1)})
+        if "theme" in normalized or "couleur" in normalized:
+            for word in re.findall(r"[\w-]+", normalized):
+                if normalize_theme(word):
+                    return ActionRequest("set_theme", {"theme": normalize_theme(word)})
+            if "bleu ciel" in normalized:
+                return ActionRequest("set_theme", {"theme": "bleu-ciel"})
         if "fichier" in normalized and any(
             verb in normalized for verb in ("liste", "affiche", "montre")
         ):
@@ -308,7 +324,8 @@ class RuleBasedPlanner:
             {
                 "message": (
                     "Le moteur hors ligne ne comprend que l'ouverture d'une application, "
-                    "la liste des fichiers et l'affichage des paramètres. Lance Ollama "
+                    "la liste des fichiers, l'affichage des paramètres, le thème et le "
+                    "fond d'écran. Lance Ollama "
                     "pour une conversation complète."
                 )
             },

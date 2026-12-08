@@ -9,6 +9,7 @@ import sys
 from . import __version__
 from .actions import ActionBroker
 from .agent import Agent
+from .apparence import AppearanceStore
 from .journal import journal_from_path
 from .models import ActionRequest
 from .planners import ClaudePlanner, HybridPlanner, OllamaPlanner, RuleBasedPlanner
@@ -85,7 +86,10 @@ def model_label(args: argparse.Namespace) -> str | None:
 def create_agent(args: argparse.Namespace) -> Agent:
     planner = create_planner(args)
     broker = ActionBroker(
-        execute=args.execute, provider=args.provider, model=model_label(args)
+        execute=args.execute,
+        provider=args.provider,
+        model=model_label(args),
+        appearance=AppearanceStore(),
     )
     service = SystemService(
         broker=broker,
@@ -97,10 +101,10 @@ def create_agent(args: argparse.Namespace) -> Agent:
 def confirm_action(request: ActionRequest) -> bool:
     """Confirmation pour une demande unique lancée avec --execute."""
 
-    application = request.arguments.get("name", "inconnue")
     try:
         answer = input(
-            f"L’IA demande à ouvrir {application}. Autoriser cette action ? [o/N] "
+            f"L’IA demande à {TerminalIA.describe(request)}. "
+            "Autoriser cette action ? [o/N] "
         )
     except EOFError:
         return False
