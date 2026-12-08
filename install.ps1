@@ -25,6 +25,7 @@
 param(
     [switch]$Desinstaller,
     [switch]$SansIlot,
+    [switch]$DejaRelance,
     [string]$Branche = "main"
 )
 #  Lancé par « irm … | iex », ce script tourne DANS la session de la personne :
@@ -112,9 +113,23 @@ Titre "ios-ia"
 New-Item -ItemType Directory -Force -Path $Base | Out-Null
 $git = Get-Command git -ErrorAction SilentlyContinue
 if ($git -and (Test-Path (Join-Path $App ".git"))) {
+    $avant = git -C $App rev-parse HEAD
     git -C $App pull --ff-only --quiet
     if ($LASTEXITCODE -ne 0) { Erreur "mise à jour impossible (git pull)." }
     Ok "Code mis à jour"
+    #  L'installateur lui-même a changé : on relance la NOUVELLE version, une fois,
+    #  pour que la mise à jour soit complète du premier coup.
+    $apres = git -C $App rev-parse HEAD
+    if (-not $DejaRelance -and $avant -ne $apres) {
+        $changes = git -C $App diff --name-only $avant $apres
+        if ($changes -contains "install.ps1") {
+            Info "L'installateur a été mis à jour : on continue avec sa nouvelle version."
+            $relance = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $App "install.ps1"), "-DejaRelance")
+            if ($SansIlot) { $relance += "-SansIlot" }
+            & powershell @relance
+            return
+        }
+    }
 } elseif ($git) {
     if (Test-Path $App) { Remove-Item $App -Recurse -Force }
     git clone --depth 1 --branch $Branche --quiet $Depot $App
