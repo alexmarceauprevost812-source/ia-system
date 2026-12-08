@@ -60,6 +60,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="fichier JSON des permissions, créé avec les défauts si absent",
     )
     parser.add_argument(
+        "--installer-bureau",
+        action="store_true",
+        help="Linux : ajouter ios-ia au menu et au dock, avec son icône",
+    )
+    parser.add_argument(
+        "--demarrage-auto",
+        action="store_true",
+        help="avec --installer-bureau : lancer ios-ia à l'ouverture de la session",
+    )
+    parser.add_argument(
+        "--desinstaller-bureau",
+        action="store_true",
+        help="Linux : retirer ios-ia du menu, du dock et du démarrage",
+    )
+    parser.add_argument(
         "--maj-permissions",
         action="store_true",
         help="ajouter à permissions.json les nouvelles actions d'ios-ia (sans changer tes réglages)",
@@ -118,6 +133,22 @@ def confirm_action(request: ActionRequest) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.installer_bureau or args.desinstaller_bureau:
+        from . import bureau
+
+        if os.name == "nt":
+            print("Sous Windows, utilise les raccourcis ios-ia.bat ou ios-ia-bureau.exe.")
+            return 1
+        if args.desinstaller_bureau:
+            removed = bureau.uninstall()
+            print(f"ios-ia retiré du bureau ({len(removed)} fichier(s) enlevé(s)).")
+            return 0
+        bureau.install(autostart=args.demarrage_auto)
+        print("ios-ia est dans ton menu d'applications (catégorie Système), avec son icône.")
+        print("Tu peux maintenant l'épingler à ton dock.")
+        if args.demarrage_auto:
+            print("Il va aussi s'ouvrir tout seul à chaque démarrage de ta session.")
+        return 0
     if args.maj_permissions:
         from .permissions import DEFAULT_PERMISSIONS, PermissionPolicy
 

@@ -174,7 +174,16 @@ def apply_wallpaper(image: Path) -> str | None:
     uri = image.resolve().as_uri()
     gsettings = shutil.which("gsettings")
     plasma = shutil.which("plasma-apply-wallpaperimage")
+    lexos = shutil.which("lexos-fond-ecran")
+    xfconf = shutil.which("xfconf-query")
+    desktop = os.getenv("XDG_CURRENT_DESKTOP", "").upper()
     try:
+        if lexos:
+            # L'outil de LexOS Pro : tous les écrans et tous les espaces de travail.
+            subprocess.run([lexos, str(image)], check=True, capture_output=True, timeout=30)
+            return None
+        if xfconf and ("XFCE" in desktop or not (plasma or gsettings)):
+            return _apply_xfce(xfconf, image)
         if plasma:
             subprocess.run([plasma, str(image)], check=True, capture_output=True, timeout=15)
             return None
@@ -189,7 +198,24 @@ def apply_wallpaper(image: Path) -> str | None:
             return None
     except (OSError, subprocess.SubprocessError) as exc:
         return f"Le bureau a refusé le changement : {exc}"
-    return "Bureau non pris en charge pour l'instant (pris en charge : Windows, GNOME, KDE)."
+    return "Bureau non pris en charge pour l'instant (pris en charge : Windows, LexOS/XFCE, GNOME, KDE)."
+
+
+def _apply_xfce(xfconf: str, image: Path) -> str | None:
+    """XFCE garde une image par écran et par espace de travail : on les règle toutes."""
+
+    listed = subprocess.run(
+        [xfconf, "-c", "xfce4-desktop", "-l"], check=True, capture_output=True, text=True, timeout=15
+    )
+    properties = [line.strip() for line in listed.stdout.splitlines() if line.strip().endswith("/last-image")]
+    if not properties:
+        return "XFCE n'a encore aucun fond d'écran configuré : choisis-en un une fois dans ses réglages."
+    for prop in properties:
+        subprocess.run(
+            [xfconf, "-c", "xfce4-desktop", "-p", prop, "-s", str(image)],
+            check=True, capture_output=True, timeout=15,
+        )
+    return None
 
 
 WallpaperApplier = Callable[[Path], "str | None"]

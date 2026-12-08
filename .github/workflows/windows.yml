@@ -24,13 +24,13 @@ jobs:
         run: python -m pytest -q
       - name: Fabriquer ios-ia.exe (terminal IA)
         run: >
-          pyinstaller --onefile --console --name ios-ia
-          --add-data "src/ios_ia/fonds;ios_ia/fonds"
+          pyinstaller --onefile --console --name ios-ia --icon src/ios_ia/icones/ios-ia.ico
+          --add-data "src/ios_ia/fonds;ios_ia/fonds" --add-data "src/ios_ia/icones;ios_ia/icones"
           packaging/ios_ia_terminal.py
       - name: Fabriquer ios-ia-bureau.exe (interface graphique)
         run: >
-          pyinstaller --onefile --windowed --name ios-ia-bureau
-          --add-data "src/ios_ia/fonds;ios_ia/fonds"
+          pyinstaller --onefile --windowed --name ios-ia-bureau --icon src/ios_ia/icones/ios-ia.ico
+          --add-data "src/ios_ia/fonds;ios_ia/fonds" --add-data "src/ios_ia/icones;ios_ia/icones"
           packaging/ios_ia_bureau.py
       - name: Fabriquer ios-ia-banc.exe (banc d'attaques)
         run: >

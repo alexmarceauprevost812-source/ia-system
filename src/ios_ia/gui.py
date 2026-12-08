@@ -543,10 +543,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.request:
         parser.error("ios-ia-gui ne prend pas de demande positionnelle.")
     try:
-        root = tk.Tk()
+        root = tk.Tk(className="ios-ia")
     except tk.TclError as exc:
         print(f"Impossible d'ouvrir l'interface graphique : {exc}", file=sys.stderr)
         return 1
+    try:
+        from pathlib import Path
+
+        icon = Path(__file__).with_name("icones") / "ios-ia-256.png"
+        root.iconphoto(True, tk.PhotoImage(file=str(icon)))
+    except (tk.TclError, OSError):
+        pass  # Une icône manquante ne doit jamais empêcher l'ouverture.
     try:
         agent = create_agent(args)
         apply_user_theme(agent.service.state()["theme"])
