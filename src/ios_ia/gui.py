@@ -217,8 +217,15 @@ class ActionConfirmDialog:
             box.insert("1.0", command)
             box.configure(state="disabled")
             box.pack(anchor="w", pady=(0, 6))
-            tk.Label(self.window, text="C'est toi qui as le dernier mot : lis la commande avant d'autoriser.",
-                     bg=COLORS["surface"], fg=COLORS["muted"], font=(FONT, 9)).pack(anchor="w")
+            tk.Label(self.window, text="C'est toi qui as le dernier mot. Pour signer, tape « oui » ici :",
+                     bg=COLORS["surface"], fg=COLORS["text"], font=(FONT, 10)).pack(anchor="w", pady=(6, 4))
+            self.signature = tk.StringVar()
+            entry = tk.Entry(self.window, textvariable=self.signature, width=10, justify="center",
+                             bg=COLORS["surface_alt"], fg=COLORS["accent_light"], relief="flat",
+                             insertbackground=COLORS["accent"], font=(FONT, 13, "bold"))
+            entry.pack(anchor="w", ipady=5)
+            entry.bind("<Return>", lambda event: self._allow())
+            entry.focus_set()
         tk.Label(self.window, text="Rien ne se fait sans ton accord. Refuser est le choix par défaut.",
                  bg=COLORS["surface"], fg=COLORS["muted"], font=(FONT, 9)).pack(anchor="w", pady=(0, 22))
 
@@ -229,9 +236,17 @@ class ActionConfirmDialog:
                            activeforeground=COLORS["text"], relief="flat", padx=24, pady=9,
                            font=(FONT, 10))
         refuse.pack(side="left")
-        tk.Button(buttons, text="Autoriser", command=self._allow, bg=COLORS["accent"], fg="#160B02",
-                  activebackground=COLORS["accent_light"], activeforeground="#160B02",
-                  relief="flat", padx=24, pady=9, font=(FONT, 10, "bold")).pack(side="right")
+        allow = tk.Button(buttons, text="Autoriser", command=self._allow, bg=COLORS["accent"], fg="#160B02",
+                          activebackground=COLORS["accent_light"], activeforeground="#160B02",
+                          relief="flat", padx=24, pady=9, font=(FONT, 10, "bold"))
+        allow.pack(side="right")
+        if magic:
+            from .magie import signature_ok
+
+            def follow(*_args) -> None:
+                allow.configure(state="normal" if signature_ok(self.signature.get()) else "disabled")
+            self.signature.trace_add("write", follow)
+            follow()
 
         self.window.update_idletasks()
         if visible_parent:
@@ -250,6 +265,12 @@ class ActionConfirmDialog:
         parent.wait_window(self.window)
 
     def _allow(self) -> None:
+        signature = getattr(self, "signature", None)
+        if signature is not None:
+            from .magie import signature_ok
+            if not signature_ok(signature.get()):
+                self.window.bell()
+                return
         self.result = True
         self.window.destroy()
 

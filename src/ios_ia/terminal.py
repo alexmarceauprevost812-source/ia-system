@@ -198,6 +198,14 @@ class TerminalIA:
         return f"{text} ({apercu})" if isinstance(apercu, str) else text
 
     def _confirm(self, request: ActionRequest) -> bool:
+        if request.name == "run_command":
+            from .magie import signature_ok
+
+            answer = self._ask(
+                f"Claude veut {self.describe(request)}Pour autoriser, tape le mot « oui » au complet "
+                "(Entrée seule = refuser) : "
+            )
+            return signature_ok(answer)
         answer = self._ask(
             f"L’IA demande à {self.describe(request)}. Autoriser cette action ? [o/N] "
         )

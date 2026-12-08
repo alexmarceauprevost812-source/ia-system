@@ -158,3 +158,19 @@ class MagicServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignatureTests(unittest.TestCase):
+    def test_only_the_full_word(self):
+        for typed in ("oui", "OUI", "Oui", "  oui  "):
+            self.assertTrue(magie.signature_ok(typed), typed)
+        for typed in ("", "o", "y", "yes", "ok", "ou", "ouii", "oui!", "non", None, "\n"):
+            self.assertFalse(magie.signature_ok(typed), typed)
+
+    def test_terminal_needs_the_word(self):
+        from ios_ia.terminal import TerminalIA
+        request = ActionRequest("run_command", {"commande": "ls", "_apercu": "🟢\n$ ls"})
+        for typed, expected in (("o", False), ("", False), ("oui", True), ("OUI", True)):
+            term = TerminalIA.__new__(TerminalIA)
+            term._ask = lambda prompt, t=typed: t
+            self.assertEqual(term._confirm(request), expected, typed)

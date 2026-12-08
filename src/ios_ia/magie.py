@@ -79,6 +79,15 @@ RED_PATTERNS = [
 ]
 
 
+def signature_ok(typed: str) -> bool:
+    """La « signature » du mode magique : taper le mot oui au complet (o, y, ok ne suffisent pas).
+
+    Majuscules ou minuscules : les deux sont acceptées. Taper le mot au complet suffit à
+    prouver qu'un humain a lu ; les MAJUSCULES seront réservées aux commandes 🔴 (étape 2).
+    """
+    return isinstance(typed, str) and typed.strip().lower() == "oui"
+
+
 def _programs(command: str) -> list[list[str]]:
     """Les programmes appelés, morceau par morceau (| ; && ||)."""
     parts = re.split(r"\|\||&&|[|;\n]", command)
