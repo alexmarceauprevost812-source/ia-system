@@ -63,6 +63,16 @@ class ClaudePlannerTests(unittest.TestCase):
         with self.assertRaises(PlanningError):
             ClaudePlanner(runner=fake_runner("pas du json")).plan("Bonjour")
 
+    def test_remembers_conversation_until_reset(self):
+        runner = fake_runner(envelope('{"action":"respond","arguments":{"message":"Salut"}}'))
+        planner = ClaudePlanner(runner=runner)
+        planner.plan("Je m'appelle Alex")
+        planner.plan("Comment je m'appelle ?")
+        self.assertIn("Je m'appelle Alex", runner.calls[1][1]["input"])
+        planner.reset()
+        planner.plan("Bonjour")
+        self.assertEqual(runner.calls[2][1]["input"], "Bonjour")
+
 
 class HybridPlannerTests(unittest.TestCase):
     def test_uses_first_brain_that_works(self):
@@ -77,6 +87,17 @@ class HybridPlannerTests(unittest.TestCase):
         hello = ActionRequest("respond", {"message": "Salut"})
         first = FixedPlanner(request=ActionRequest("show_settings"), installed=False)
         self.assertEqual(HybridPlanner([first, FixedPlanner(request=hello)]).plan("x"), hello)
+
+    def test_reset_clears_every_brain(self):
+        class Resettable(FixedPlanner):
+            cleared = False
+
+            def reset(self):
+                self.cleared = True
+
+        brains = [Resettable(), Resettable()]
+        HybridPlanner(brains).reset()
+        self.assertTrue(all(brain.cleared for brain in brains))
 
     def test_all_brains_failing_raises(self):
         hybrid = HybridPlanner([FixedPlanner(error="a"), FixedPlanner(error="b")])

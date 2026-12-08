@@ -81,15 +81,24 @@ class OllamaPlanner:
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.max_history = 12
+        self.history: list[dict[str, str]] = []
+
+    def reset(self) -> None:
+        """Efface le contexte de la session interactive."""
+
+        self.history.clear()
 
     def plan(self, text: str) -> ActionRequest:
+        user_message = {"role": "user", "content": text}
         payload = {
             "model": self.model,
             "stream": False,
             "format": "json",
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": text},
+                *self.history,
+                user_message,
             ],
             "options": {"temperature": 0.1},
         }
@@ -117,7 +126,12 @@ class OllamaPlanner:
             raise PlanningError("Ollama a renvoyé une réponse inattendue.") from exc
         if not isinstance(content, str):
             raise PlanningError("Le contenu renvoyé par Ollama est invalide.")
-        return request_from_json(content)
+        request = request_from_json(content)
+        self.history.extend(
+            [user_message, {"role": "assistant", "content": content}]
+        )
+        self.history = self.history[-self.max_history :]
+        return request
 
 
 class ClaudePlanner:
@@ -143,6 +157,24 @@ class ClaudePlanner:
         self.executable = executable
         self.timeout = timeout
         self._runner = runner or subprocess.run
+        self.max_history = 12
+        self.history: list[dict[str, str]] = []
+
+    def reset(self) -> None:
+        """Efface le contexte de la session interactive."""
+
+        self.history.clear()
+
+    def _prompt(self, text: str) -> str:
+        if not self.history:
+            return text
+        lines = ["Conversation précédente (pour le contexte) :"]
+        for message in self.history:
+            who = "Utilisateur" if message["role"] == "user" else "ios-ia (JSON)"
+            lines.append(f"{who} : {message['content']}")
+        lines.append("")
+        lines.append(f"Nouvelle demande : {text}")
+        return "\n".join(lines)
 
     def available(self) -> bool:
         return shutil.which(self.executable) is not None
@@ -165,7 +197,7 @@ class ClaudePlanner:
         try:
             completed = self._runner(
                 command,
-                input=text,
+                input=self._prompt(text),
                 capture_output=True,
                 text=True,
                 timeout=self.timeout,
@@ -198,7 +230,12 @@ class ClaudePlanner:
         content = envelope.get("result")
         if not isinstance(content, str):
             raise PlanningError("Le contenu renvoyé par Claude est invalide.")
-        return request_from_json(content)
+        request = request_from_json(content)
+        self.history.extend(
+            [{"role": "user", "content": text}, {"role": "assistant", "content": content}]
+        )
+        self.history = self.history[-self.max_history :]
+        return request
 
 
 class HybridPlanner:
@@ -212,6 +249,14 @@ class HybridPlanner:
             raise ValueError("HybridPlanner a besoin d'au moins un planificateur.")
         self.planners = list(planners)
         self.last_used: str | None = None
+
+    def reset(self) -> None:
+        """Efface le contexte de tous les cerveaux."""
+
+        for planner in self.planners:
+            reset = getattr(planner, "reset", None)
+            if callable(reset):
+                reset()
 
     def plan(self, text: str) -> ActionRequest:
         errors: list[str] = []
@@ -238,6 +283,9 @@ class RuleBasedPlanner:
     def _normalize(text: str) -> str:
         decomposed = unicodedata.normalize("NFKD", text.lower())
         return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+    def reset(self) -> None:
+        """Conserve une interface commune avec le planificateur Ollama."""
 
     def plan(self, text: str) -> ActionRequest:
         normalized = self._normalize(text).strip()

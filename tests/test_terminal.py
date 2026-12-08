@@ -1,0 +1,107 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from ios_ia.actions import ActionBroker
+from ios_ia.agent import Agent
+from ios_ia.models import ActionRequest
+from ios_ia.planners import RuleBasedPlanner
+from ios_ia.terminal import TerminalIA
+
+
+class StaticPlanner:
+    def __init__(self, request=None):
+        self.request = request or ActionRequest(
+            "respond", {"message": "Bonjour, je suis l’IA."}
+        )
+        self.reset_count = 0
+
+    def plan(self, text):
+        return self.request
+
+    def reset(self):
+        self.reset_count += 1
+
+
+class TerminalTests(unittest.TestCase):
+    def make_terminal(self, agent, answers):
+        self.outputs = []
+        remaining_answers = iter(answers)
+
+        def fake_input(prompt):
+            self.outputs.append(prompt)
+            return next(remaining_answers)
+
+        terminal = TerminalIA(
+            agent,
+            input_fn=fake_input,
+            output_fn=lambda message: self.outputs.append(message),
+        )
+        return terminal
+
+    def test_welcome_help_and_quit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(StaticPlanner(), ActionBroker(root=Path(directory)))
+            terminal = self.make_terminal(agent, ["/aide", "/quitter"])
+            self.assertEqual(terminal.run(), 0)
+        text = "\n".join(self.outputs)
+        self.assertIn("Terminal IA", text)
+        self.assertIn("Aide du terminal IA", text)
+        self.assertIn("/nouveau", text)
+
+    def test_natural_language_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(StaticPlanner(), ActionBroker(root=Path(directory)))
+            terminal = self.make_terminal(agent, ["Bonjour", "/quitter"])
+            terminal.run()
+        self.assertIn("Bonjour, je suis l’IA.", self.outputs)
+
+    def test_new_conversation_resets_context(self):
+        with tempfile.TemporaryDirectory() as directory:
+            planner = StaticPlanner()
+            agent = Agent(planner, ActionBroker(root=Path(directory)))
+            terminal = self.make_terminal(agent, ["/nouveau", "/quitter"])
+            terminal.run()
+        self.assertEqual(planner.reset_count, 1)
+
+    def test_settings_command_does_not_call_ai(self):
+        class FailingPlanner:
+            def plan(self, text):
+                raise AssertionError("L’IA ne doit pas être appelée")
+
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(FailingPlanner(), ActionBroker(root=Path(directory)))
+            terminal = self.make_terminal(agent, ["/etat", "/quitter"])
+            terminal.run()
+        self.assertTrue(any("IA : ollama" in line for line in self.outputs))
+
+    def test_unknown_command_is_explained(self):
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(StaticPlanner(), ActionBroker(root=Path(directory)))
+            terminal = self.make_terminal(agent, ["/inconnue", "/quitter"])
+            terminal.run()
+        self.assertTrue(any("Commande inconnue" in line for line in self.outputs))
+
+    def test_real_action_can_be_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            broker = ActionBroker(root=Path(directory), execute=True)
+            planner = StaticPlanner(
+                ActionRequest("open_application", {"name": "firefox"})
+            )
+            terminal = self.make_terminal(
+                Agent(planner, broker), ["Ouvre Firefox", "non", "/quitter"]
+            )
+            terminal.run()
+        self.assertTrue(any("Action annulée" in line for line in self.outputs))
+
+    def test_rule_based_terminal_works_offline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            broker = ActionBroker(root=Path(directory), provider="regles")
+            agent = Agent(RuleBasedPlanner(), broker)
+            terminal = self.make_terminal(agent, ["Ouvre Firefox", "/quitter"])
+            terminal.run()
+        self.assertTrue(any("Simulation : ouverture" in line for line in self.outputs))
+
+
+if __name__ == "__main__":
+    unittest.main()
