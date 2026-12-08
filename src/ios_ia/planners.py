@@ -150,7 +150,7 @@ class ClaudePlanner:
         self,
         model: str = "sonnet",
         executable: str = "claude",
-        timeout: float = 120,
+        timeout: float = 25,
         runner: Callable[..., subprocess.CompletedProcess] | None = None,
     ) -> None:
         self.model = model

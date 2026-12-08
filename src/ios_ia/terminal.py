@@ -56,6 +56,12 @@ class Palette:
     def light(self, text: str) -> str:  # #FFB25B
         return self._paint(text, (255, 178, 91))
 
+    def sky(self, text: str) -> str:  # bleu ciel, pour Ollama
+        return self._paint(text, (135, 206, 250))
+
+    def sky_muted(self, text: str) -> str:
+        return self._paint(text, (90, 150, 190))
+
     def muted(self, text: str) -> str:  # orange sombre, pour les indications
         return self._paint(text, (176, 104, 40))
 
@@ -138,10 +144,13 @@ class TerminalIA:
         )
         return answer.strip().lower() in {"o", "oui", "y", "yes"}
 
-    def _print_result(self, result: ActionResult) -> None:
+    def _print_result(self, result: ActionResult, brain: str | None = None) -> None:
         if result.warning:
             self.output_fn(self.palette.warning(f"Avertissement IA : {result.warning}"))
-        self.output_fn(self.palette.light(result.message))
+        if brain == "ollama":
+            self.output_fn(self.palette.sky(result.message))
+        else:
+            self.output_fn(self.palette.light(result.message))
 
     def _handle_command(self, command: str) -> bool:
         if command in {"/quitter", "/exit"}:
@@ -175,9 +184,17 @@ class TerminalIA:
                     continue
                 result = self.agent.handle(text, confirm=self._confirm)
                 used = getattr(self.agent.planner, "last_used", None)
-                if used and not result.warning:
+                if result.warning:
+                    used = None
+                elif used is None:
+                    used = {"OllamaPlanner": "ollama", "ClaudePlanner": "claude"}.get(
+                        type(self.agent.planner).__name__
+                    )
+                if used == "ollama":
+                    self.output_fn(self.palette.sky_muted("[cerveau : ollama]"))
+                elif used:
                     self.output_fn(self.palette.muted(f"[cerveau : {used}]"))
-                self._print_result(result)
+                self._print_result(result, used)
             except KeyboardInterrupt:
                 self.output_fn(self.palette.muted(
                     "\nInterruption. Tape /quitter pour fermer le terminal."

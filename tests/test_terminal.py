@@ -110,6 +110,11 @@ class PaletteTests(unittest.TestCase):
         self.assertIn("38;2;255;122;0", Palette(True).accent("ios-ia"))
         self.assertIn("38;2;255;178;91", Palette(True).light("Salut"))
 
+    def test_sky_blue_for_ollama(self):
+        from ios_ia.terminal import Palette
+
+        self.assertIn("38;2;135;206;250", Palette(True).sky("Salut"))
+
     def test_plain_text_when_disabled(self):
         from ios_ia.terminal import Palette
 
