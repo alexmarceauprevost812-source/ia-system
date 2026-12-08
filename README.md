@@ -37,6 +37,18 @@ Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose 
 - Commandes simples hors ligne comme solution de secours.
 - Tests automatisés sans dépendance externe.
 
+## Mode magique ✨ (Claude propose, tu décides)
+
+Avec le cerveau **Claude**, ios-ia peut proposer une vraie commande quand aucun pouvoir connu ne suffit.
+L'humain garde toujours le dernier mot :
+
+- désactivé par défaut — Réglages › « Mode magique », ou `ios-ia --mode-magique oui` ;
+- chaque commande est **montrée telle quelle** et ne s'exécute que si tu **tapes le mot « oui »** au complet (ta signature ; un clic ou « o » ne suffit pas) ;
+- 🟢 regarde seulement · 🟠 modifie quelque chose · 🔴 dangereuse (sudo, effacer, disques,
+  code téléchargé, secrets…) = refusée ;
+- l'IA locale (Ollama) ne peut jamais proposer de commande : le service la refuse ;
+- durée limitée (2 min), sortie limitée, chaque commande est inscrite au journal.
+
 ## Installer sur Windows en une commande
 
 Pas besoin de changer de système : ios-ia s'ajoute à ton Windows. Ouvre
@@ -131,7 +143,7 @@ claude
 ios-ia --provider hybride "Ouvre Firefox"
 ```
 
-L’IA locale reste le choix par défaut : rien n’est envoyé au cloud sans que l’utilisateur choisisse `claude` ou `hybride`. Claude ne reçoit aucun outil : comme Ollama, il propose seulement une intention JSON que le courtier d’actions vérifie.
+L’IA locale reste le choix par défaut : rien n’est envoyé au cloud sans que l’utilisateur choisisse `claude` ou `hybride`. Claude ne reçoit aucun outil : comme Ollama, il propose seulement une intention JSON que le courtier d’actions vérifie (avec le mode magique, cette intention peut être une commande à signer).
 
 **Abonnement et conditions d’utilisation.** Chaque personne utilise **son propre** compte Claude, connecté sur sa propre machine avec Claude Code. Avec un forfait Pro ou Max, l’usage de `claude -p` est compté dans le crédit mensuel Agent SDK du forfait. ios-ia ne lit, ne copie et ne partage aucun identifiant. Si la variable `ANTHROPIC_API_KEY` est définie, Claude Code utilise cette clé API (facturée à l’usage) au lieu de l’abonnement.
 
@@ -190,15 +202,3 @@ L’IA ne reçoit **aucune commande shell générale**. Chaque action possède u
 ## Licence
 
 Projet publié sous licence MIT. Voir [LICENSE](LICENSE).
-
-## Mode magique ✨ (Claude propose, tu décides)
-
-Avec le cerveau **Claude**, ios-ia peut proposer une vraie commande quand aucun pouvoir connu ne suffit.
-L'humain garde toujours le dernier mot :
-
-- désactivé par défaut — Réglages › « Mode magique », ou `ios-ia --mode-magique oui` ;
-- chaque commande est **montrée telle quelle** et ne s'exécute que si tu **tapes le mot « oui »** au complet (ta signature ; un clic ou « o » ne suffit pas) ;
-- 🟢 regarde seulement · 🟠 modifie quelque chose · 🔴 dangereuse (sudo, effacer, disques,
-  code téléchargé, secrets…) = refusée ;
-- l'IA locale (Ollama) ne peut jamais proposer de commande : le service la refuse ;
-- durée limitée (2 min), sortie limitée, chaque commande est inscrite au journal.
