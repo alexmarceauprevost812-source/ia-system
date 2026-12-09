@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ios-ia — ton ordi, avec l'IA au centre</title>
+<meta name="description" content="ios-ia : une couche IA open source pour Windows et LexOS. L'IA propose, tu décides. Fait au Québec.">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta property="og:title" content="ios-ia — l'IA propose, tu décides">
+<meta property="og:description" content="Couche IA open source pour Windows et LexOS, fait au Québec.">
+<meta property="og:image" content="logo.png">
+<style>
+  :root {
+    --fond: #07070a; --carte: #111117; --carte2: #16161e; --ligne: #262633;
+    --texte: #ecebf2; --doux: #9a98ab; --orange: #ff8a1f; --orange2: #ffb25b; --bleu: #38bdf8;
+    --vert: #3fb950; --rouge: #f85149;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--fond); color: var(--texte);
+    font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Ubuntu, "DejaVu Sans", sans-serif;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(800px 500px at 15% -10%, rgba(255,138,31,.16), transparent 60%),
+      radial-gradient(800px 500px at 90% 0%, rgba(56,189,248,.13), transparent 60%);
+  }
+  a { color: var(--orange2); }
+  .boite { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+
+  /* barre du haut */
+  nav { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(10px); background: rgba(7,7,10,.72);
+        border-bottom: 1px solid var(--ligne); }
+  nav .boite { display: flex; align-items: center; gap: 14px; height: 60px; }
+  nav img { width: 34px; height: 34px; }
+  nav .nom { font-weight: 800; font-size: 19px; color: var(--orange); letter-spacing: .3px; }
+  nav .liens { margin-left: auto; display: flex; gap: 18px; font-size: 14px; }
+  nav .liens a { color: var(--doux); text-decoration: none; }
+  nav .liens a:hover { color: var(--texte); }
+  .cloche { position: relative; background: var(--carte); border: 1px solid var(--ligne); color: var(--texte);
+            border-radius: 10px; padding: 6px 10px; cursor: pointer; font-size: 15px; }
+  .cloche .pastille-n { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px;
+            border-radius: 9px; background: var(--rouge); color: #fff; font-size: 11px; font-weight: 700;
+            display: none; align-items: center; justify-content: center; }
+
+  /* héros */
+  .heros { text-align: center; padding: 56px 22px 34px !important; }
+  .heros img { width: min(260px, 60vw); filter: drop-shadow(0 0 40px rgba(255,138,31,.25)); }
+  .heros h1 { font-size: clamp(32px, 6vw, 54px); line-height: 1.1; margin: 18px 0 10px; }
+  .heros h1 .o { color: var(--orange); } .heros h1 .b { color: var(--bleu); }
+  .heros p.sous { color: var(--doux); font-size: 19px; max-width: 680px; margin: 0 auto 28px; }
+
+  /* commande d'installation */
+  .commande { max-width: 880px; margin: 0 auto; background: #0b0b10; border: 1px solid #3a2a18;
+              border-radius: 14px; overflow: hidden; text-align: left; box-shadow: 0 0 0 1px rgba(255,138,31,.08), 0 20px 60px rgba(0,0,0,.5); }
+  .commande .tete { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #121218;
+                    border-bottom: 1px solid var(--ligne); font-size: 13px; color: var(--doux); }
+  .commande .tete b { color: var(--texte); font-weight: 600; }
+  .commande .corps { display: flex; align-items: center; gap: 12px; padding: 16px 14px; }
+  .commande code { flex: 1; font: 14px/1.5 Consolas, "DejaVu Sans Mono", monospace; color: #fff; overflow-x: auto;
+                   white-space: nowrap; }
+  .commande code .ps { color: var(--orange2); user-select: none; }
+  .copier { flex: none; background: var(--orange); color: #1a0d02; border: 0; border-radius: 10px; padding: 10px 16px;
+            font-weight: 700; cursor: pointer; font-size: 14px; }
+  .copier.fait { background: var(--vert); color: #04150a; }
+  .apres { color: var(--doux); font-size: 14px; margin: 12px auto 0; max-width: 880px; }
+
+  section, header { padding: 46px 0; scroll-margin-top: 72px; }
+  h2 { font-size: 28px; margin: 0 0 6px; }
+  h2 + p.chapeau { color: var(--doux); margin: 0 0 26px; }
+
+  /* cartes de fonctions */
+  .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .carte { background: var(--carte); border: 1px solid var(--ligne); border-radius: 14px; padding: 18px; }
+  .carte .ico { font-size: 24px; }
+  .carte h3 { margin: 8px 0 4px; font-size: 17px; }
+  .carte p { margin: 0; color: var(--doux); font-size: 14.5px; }
+
+  /* signatures */
+  .niveaux { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 16px; }
+  .niveau { border-radius: 12px; padding: 14px; background: var(--carte2); border: 1px solid var(--ligne); }
+  .niveau .tag { font-weight: 700; }
+  .niveau kbd { display: inline-block; margin-top: 6px; background: #0b0b10; border: 1px solid var(--ligne);
+                border-radius: 6px; padding: 2px 8px; font: 14px Consolas, monospace; color: #fff; }
+
+  /* démos */
+  .demos { display: grid; gap: 22px; }
+  .demo { background: var(--carte); border: 1px solid var(--ligne); border-radius: 16px; overflow: hidden; }
+  .demo img { width: 100%; display: block; }
+  .demo p { margin: 0; padding: 12px 16px; color: var(--doux); font-size: 14.5px; }
+
+  /* mises à jour */
+  .maj-tete { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .maj-tete .esp { flex: 1; }
+  .bouton { background: var(--carte2); border: 1px solid var(--ligne); color: var(--texte); border-radius: 10px;
+            padding: 8px 14px; cursor: pointer; font-size: 14px; }
+  .bouton:hover { border-color: var(--orange); }
+  .fil { display: grid; gap: 10px; margin-top: 18px; }
+  .notif { display: flex; gap: 12px; align-items: flex-start; background: var(--carte); border: 1px solid var(--ligne);
+           border-radius: 14px; padding: 14px 16px; animation: entre .45s ease both; }
+  .notif.nouvelle { border-color: rgba(255,138,31,.55); box-shadow: 0 0 0 1px rgba(255,138,31,.15), 0 0 30px rgba(255,138,31,.08); }
+  .notif img { width: 30px; height: 30px; flex: none; margin-top: 2px; }
+  .notif .txt { flex: 1; min-width: 0; }
+  .notif .titre { font-weight: 600; }
+  .notif .meta { color: var(--doux); font-size: 13px; margin-top: 2px; }
+  .notif .neuf { background: var(--orange); color: #1a0d02; font-size: 11px; font-weight: 800; border-radius: 6px;
+                 padding: 1px 7px; margin-left: 6px; vertical-align: 2px; }
+  @keyframes entre { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .vide { color: var(--doux); }
+
+  /* toast */
+  .toasts { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 10px; z-index: 50; max-width: min(380px, 92vw); }
+  .toast { background: #15151c; border: 1px solid rgba(255,138,31,.6); border-radius: 14px; padding: 12px 14px;
+           display: flex; gap: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.55); animation: entre .4s ease both; }
+  .toast img { width: 28px; height: 28px; }
+  .toast b { display: block; }
+  .toast span { color: var(--doux); font-size: 13.5px; }
+
+  footer { border-top: 1px solid var(--ligne); padding: 26px 0 40px; color: var(--doux); font-size: 14px; text-align: center; }
+  footer .fleur { color: var(--bleu); }
+  @media (max-width: 640px) { nav .liens a.cache-mobile { display: none; } .commande .corps { flex-direction: column; align-items: stretch; } }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="boite">
+    <img src="favicon.png" alt="">
+    <span class="nom">ios-ia</span>
+    <div class="liens">
+      <a href="#installer">Installer</a>
+      <a href="#securite" class="cache-mobile">Sécurité</a>
+      <a href="#demos" class="cache-mobile">Démos</a>
+      <a href="#maj">Mises à jour</a>
+      <a href="https://github.com/alexmarceauprevost812-source/ios-ia" class="cache-mobile">GitHub</a>
+    </div>
+    <button class="cloche" id="cloche" title="Mises à jour">🔔<span class="pastille-n" id="compte"></span></button>
+  </div>
+</nav>
+
+<header class="heros boite" id="installer">
+  <img src="logo.png" alt="Logo ios-ia : un cerveau moitié orange, moitié bleu ciel">
+  <h1>Ton ordi, avec <span class="o">l'IA</span> au <span class="b">centre</span>.</h1>
+  <p class="sous">ios-ia est une couche IA open source pour Windows et LexOS. L'IA propose, <b>toi, tu décides</b> :
+    rien ne se fait sans ta signature.</p>
+
+  <div class="commande">
+    <div class="tete">⊞ <b>Windows</b> · ouvre PowerShell et colle cette ligne</div>
+    <div class="corps">
+      <code id="cmd"><span class="ps">PS&gt; </span>irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ios-ia/main/install.ps1 | iex</code>
+      <button class="copier" id="copier">Copier</button>
+    </div>
+  </div>
+  <p class="apres">Sans droits d'administrateur. Python 3.11+ est installé au besoin. Ensuite : <code>ios-ia-maj</code> pour mettre à jour,
+    <code>ios-ia-maj -Desinstaller</code> pour tout enlever. <a href="https://github.com/alexmarceauprevost812-source/ios-ia/blob/main/install.ps1">Lis le script avant</a>.</p>
+</header>
+
+<section class="boite" id="fonctions">
+  <h2>Ce que fait ios-ia</h2>
+  <p class="chapeau">Deux cerveaux : Claude (orange) quand tu es connecté, une IA locale gratuite (bleu ciel) qui marche même sans Internet.</p>
+  <div class="grille">
+    <div class="carte"><div class="ico">🟠</div><h3>La pastille</h3><p>En haut au centre de l'écran. Ctrl+Alt+I, tu écris, c'est parti.</p></div>
+    <div class="carte"><div class="ico">⚡</div><h3>Routines</h3><p>« mode jeu », « mode travail » : plusieurs actions, une seule permission.</p></div>
+    <div class="carte"><div class="ico">🔎</div><h3>Recherche par le sens</h3><p>« la facture d'Hydro de l'été passé » : il cherche dans le nom, le dossier et le contenu.</p></div>
+    <div class="carte"><div class="ico">✨</div><h3>Mode magique</h3><p>Claude propose une vraie commande quand aucun pouvoir connu ne suffit. Tu la vois, tu signes.</p></div>
+    <div class="carte"><div class="ico">👁️</div><h3>La vue</h3><p>Claude peut demander à voir ton écran. Tu vois la capture exacte avant, elle est effacée après.</p></div>
+    <div class="carte"><div class="ico">↩️</div><h3>Annuler</h3><p>Copie de sécurité avant chaque modification. Un clic remet tout comme avant.</p></div>
+  </div>
+</section>
+
+<section class="boite" id="securite">
+  <h2>L'humain a toujours le dernier mot</h2>
+  <p class="chapeau">L'IA ne touche jamais au système elle-même : un service séparé vérifie chaque demande, la montre, et tient un journal signé.</p>
+  <div class="niveaux">
+    <div class="niveau"><span class="tag" style="color:var(--vert)">🟢 Regarde</span><br>lire, lister, mesurer<br><kbd>oui</kbd></div>
+    <div class="niveau"><span class="tag" style="color:var(--orange2)">🟠 Modifie</span><br>créer, écrire, installer<br><kbd>oui</kbd></div>
+    <div class="niveau"><span class="tag" style="color:var(--rouge)">🔴 Dangereuse</span><br>effacer (vers la corbeille), redémarrer<br><kbd>OUI</kbd> ou retaper le nom</div>
+    <div class="niveau"><span class="tag">⛔ Interdite</span><br>sudo, disques, code caché, secrets, effacer en masse<br><kbd>jamais</kbd></div>
+  </div>
+  <div class="grille" style="margin-top:14px">
+    <div class="carte"><div class="ico">🔒</div><h3>La cage</h3><p>Sous Linux, une commande signée écrit seulement dans le dossier visé, sans Internet si elle n'en a pas besoin.</p></div>
+    <div class="carte"><div class="ico">☠️</div><h3>Règle du trio mortel</h3><p>Contenu pas fiable dans la conversation (lien, texte collé, écran) ? Plus aucune commande réseau.</p></div>
+    <div class="carte"><div class="ico">■</div><h3>Bouton ARRÊTER</h3><p>Coupe la commande en marche, en 0,2 seconde. La pastille montre l'étape en cours.</p></div>
+    <div class="carte"><div class="ico">🧪</div><h3>Banc d'attaques en québécois</h3><p>Des tentatives de piège en français d'ici, testées à chaque version.</p></div>
+  </div>
+</section>
+
+<section class="boite" id="demos">
+  <h2>Démos</h2>
+  <p class="chapeau">Filmé sur un vrai PC sous Windows 11.</p>
+  <div class="demos">
+    <div class="demo"><img src="vue.gif" alt="Démo de la vue" loading="lazy"><p>👁️ <b>La vue</b> : « regarde mon écran », la capture est montrée, on signe « oui », Claude décrit (accéléré 2×).</p></div>
+    <div class="demo"><img src="bureau.gif" alt="Démo du bureau" loading="lazy"><p>🖥️ <b>Le bureau</b> : les pouvoirs, le journal des actions, puis le mode bureau avec la pastille et les docks.</p></div>
+  </div>
+</section>
+
+<section class="boite" id="maj">
+  <div class="maj-tete">
+    <div><h2>Mises à jour</h2><p class="chapeau" style="margin:0">Tirées en direct du dépôt GitHub. Les nouvelles depuis ta dernière visite sont en orange.</p></div>
+    <span class="esp"></span>
+    <button class="bouton" id="avertir">🔔 Me prévenir des nouvelles</button>
+  </div>
+  <div class="fil" id="fil"><p class="vide">Chargement des mises à jour…</p></div>
+</section>
+
+<footer>
+  <div class="boite">
+    ios-ia · open source (MIT) · fait au Québec <span class="fleur">⚜</span> par Alex Marceau Prévost ·
+    <a href="https://github.com/alexmarceauprevost812-source/ios-ia">code sur GitHub</a>
+  </div>
+</footer>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+(function () {
+  "use strict";
+  var DEPOT = "alexmarceauprevost812-source/ios-ia";
+  var CLE = "ios-ia-derniere-visite";
+
+  // --- stockage prudent (certains navigateurs le bloquent) ---
+  function lire(cle) { try { return localStorage.getItem(cle); } catch (e) { return null; } }
+  function ecrire(cle, val) { try { localStorage.setItem(cle, val); } catch (e) {} }
+
+  // --- copier la commande ---
+  var bouton = document.getElementById("copier");
+  bouton.addEventListener("click", function () {
+    var texte = document.getElementById("cmd").textContent.replace(/^PS>\s*/, "");
+    function fini() { bouton.textContent = "Copié ✓"; bouton.classList.add("fait");
+      setTimeout(function () { bouton.textContent = "Copier"; bouton.classList.remove("fait"); }, 2200); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(texte).then(fini, function () { secours(texte); fini(); });
+    } else { secours(texte); fini(); }
+  });
+  function secours(texte) {
+    var zone = document.createElement("textarea"); zone.value = texte; document.body.appendChild(zone);
+    zone.select(); try { document.execCommand("copy"); } catch (e) {} zone.remove();
+  }
+
+  // --- mises à jour, comme des notifications ---
+  function quand(date) {
+    var s = Math.round((Date.now() - date.getTime()) / 1000);
+    if (s < 60) return "à l'instant";
+    if (s < 3600) return "il y a " + Math.round(s / 60) + " min";
+    if (s < 86400) return "il y a " + Math.round(s / 3600) + " h";
+    if (s < 86400 * 7) return "il y a " + Math.round(s / 86400) + " j";
+    return date.toLocaleDateString("fr-CA", { day: "numeric", month: "long", year: "numeric" });
+  }
+  function titreDe(message) { return (message || "").split("\n")[0].trim(); }
+  function echappe(t) { var d = document.createElement("div"); d.textContent = t; return d.innerHTML; }
+
+  var dejaVus = {};
+  function afficher(commits, premierChargement) {
+    var fil = document.getElementById("fil");
+    var visite = Number(lire(CLE) || 0);
+    var neufs = 0;
+    fil.innerHTML = "";
+    commits.forEach(function (c, i) {
+      var date = new Date(c.commit.author.date);
+      var nouvelle = visite && date.getTime() > visite;
+      if (nouvelle) neufs++;
+      var carte = document.createElement("a");
+      carte.className = "notif" + (nouvelle ? " nouvelle" : "");
+      carte.href = c.html_url; carte.style.textDecoration = "none"; carte.style.color = "inherit";
+      carte.style.animationDelay = (i * 40) + "ms";
+      carte.innerHTML = '<img src="favicon.png" alt=""><div class="txt"><div class="titre">' + echappe(titreDe(c.commit.message)) +
+        (nouvelle ? '<span class="neuf">NOUVEAU</span>' : "") + '</div><div class="meta">' + quand(date) +
+        " · " + c.sha.slice(0, 7) + "</div></div>";
+      fil.appendChild(carte);
+      if (!premierChargement && !dejaVus[c.sha]) annoncer(titreDe(c.commit.message));
+      dejaVus[c.sha] = true;
+    });
+    var compte = document.getElementById("compte");
+    if (neufs) { compte.textContent = neufs; compte.style.display = "flex"; }
+    if (premierChargement && neufs) {
+      toast("ios-ia a changé depuis ta dernière visite", neufs + " mise" + (neufs > 1 ? "s" : "") + " à jour à voir.");
+    }
+  }
+
+  function charger(premier) {
+    return fetch("https://api.github.com/repos/" + DEPOT + "/commits?per_page=15", { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (commits) { afficher(commits, premier); })
+      .catch(function () {
+        if (premier) document.getElementById("fil").innerHTML =
+          '<p class="vide">Impossible de lire GitHub pour l\'instant. <a href="https://github.com/' + DEPOT + '/commits/main">Voir les mises à jour sur GitHub</a>.</p>';
+      });
+  }
+
+  function toast(titre, texte) {
+    var boite = document.createElement("div"); boite.className = "toast";
+    boite.innerHTML = '<img src="favicon.png" alt=""><div><b>' + echappe(titre) + "</b><span>" + echappe(texte) + "</span></div>";
+    document.getElementById("toasts").appendChild(boite);
+    setTimeout(function () { boite.style.transition = "opacity .5s"; boite.style.opacity = "0";
+      setTimeout(function () { boite.remove(); }, 600); }, 7000);
+  }
+
+  function annoncer(titre) {
+    toast("Nouvelle mise à jour d'ios-ia", titre);
+    if ("Notification" in window && Notification.permission === "granted") {
+      try { new Notification("ios-ia — nouvelle mise à jour", { body: titre, icon: "favicon.png" }); } catch (e) {}
+    }
+  }
+
+  // Bouton « Me prévenir » : notifications du navigateur pendant que la page est ouverte.
+  var avertir = document.getElementById("avertir");
+  function etatBouton() {
+    if (!("Notification" in window)) { avertir.textContent = "🔔 Notifications non disponibles ici"; avertir.disabled = true; return; }
+    if (Notification.permission === "granted") avertir.textContent = "✅ Tu seras prévenu (page ouverte)";
+    else if (Notification.permission === "denied") avertir.textContent = "🔕 Notifications bloquées dans le navigateur";
+  }
+  avertir.addEventListener("click", function () {
+    if (!("Notification" in window)) return;
+    Notification.requestPermission().then(function () {
+      etatBouton();
+      if (Notification.permission === "granted") toast("C'est noté !", "Tant que cette page est ouverte, tu verras chaque nouvelle mise à jour.");
+    });
+  });
+  etatBouton();
+
+  document.getElementById("cloche").addEventListener("click", function () {
+    document.getElementById("maj").scrollIntoView();
+    document.getElementById("compte").style.display = "none";
+  });
+
+  charger(true).then(function () {
+    // La prochaine visite comptera à partir de maintenant.
+    window.addEventListener("pagehide", function () { ecrire(CLE, String(Date.now())); });
+    setTimeout(function () { ecrire(CLE, String(Date.now())); }, 15000);
+  });
+  setInterval(function () { charger(false); }, 10 * 60 * 1000);   // revérifie toutes les 10 minutes
+})();
+</script>
+</body>
+</html>
