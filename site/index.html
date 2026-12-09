@@ -150,6 +150,30 @@
   .demo .etiquette { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
                      background: rgba(56,189,248,.15); color: var(--bleu); margin-right: 6px; }
   .separateur { height: 1px; max-width: 1080px; margin: 0 auto; background: linear-gradient(90deg, transparent, var(--orange), var(--bleu), transparent); opacity: .45; }
+  /* guide */
+  .etapes { counter-reset: e; display: grid; gap: 12px; }
+  .etape { counter-increment: e; display: flex; gap: 14px; background: var(--carte); border: 1px solid var(--ligne);
+           border-radius: 14px; padding: 16px; }
+  .etape::before { content: counter(e); flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+                   font-weight: 800; color: #1a0d02; background: linear-gradient(135deg, var(--orange), var(--orange2)); }
+  .etape h3 { margin: 4px 0 4px; font-size: 16.5px; }
+  .etape p { margin: 0; color: var(--doux); font-size: 14.5px; }
+  .etape code, .raccourcis code, .phrases code { background: #0b0b10; border: 1px solid var(--ligne); border-radius: 6px;
+           padding: 1px 6px; font: 13.5px Consolas, "DejaVu Sans Mono", monospace; color: #fff; }
+  .note { margin-top: 8px; font-size: 13.5px; color: var(--orange2); }
+  .deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 22px; }
+  .raccourcis { width: 100%; border-collapse: collapse; background: var(--carte); border: 1px solid var(--ligne); border-radius: 14px; overflow: hidden; }
+  .raccourcis th, .raccourcis td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--ligne); font-size: 14.5px; vertical-align: top; }
+  .raccourcis th { color: var(--doux); font-weight: 600; font-size: 13px; background: var(--carte2); }
+  .raccourcis tr:last-child td { border-bottom: 0; }
+  kbd.t { display: inline-block; min-width: 26px; text-align: center; background: linear-gradient(#22222c, #15151c); border: 1px solid #34344a;
+          border-bottom-width: 3px; border-radius: 7px; padding: 1px 7px; font: 600 13px "Segoe UI", sans-serif; color: #fff; }
+  .phrases { display: grid; gap: 8px; }
+  .phrase { background: var(--carte); border: 1px solid var(--ligne); border-left: 3px solid var(--bleu); border-radius: 10px; padding: 10px 14px; font-size: 14.5px; }
+  .phrase span { color: var(--doux); }
+  .flux { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 22px; }
+  .flux div { background: var(--carte2); border: 1px solid var(--ligne); border-radius: 12px; padding: 12px; font-size: 14px; color: var(--doux); }
+  .flux b { display: block; color: var(--texte); margin-bottom: 2px; }
   footer { border-top: 1px solid var(--ligne); padding: 26px 0 40px; color: var(--doux); font-size: 14px; text-align: center; }
   footer .fleur { color: var(--bleu); }
   @media (max-width: 640px) { nav .liens a.cache-mobile { display: none; } .commande .corps { flex-direction: column; align-items: stretch; } }
@@ -163,6 +187,7 @@
     <span class="nom">ios-ia</span>
     <div class="liens">
       <a href="#installer">Installer</a>
+      <a href="#guide">Guide</a>
       <a href="#securite" class="cache-mobile">Sécurité</a>
       <a href="#demos" class="cache-mobile">Démos</a>
       <a href="#maj">Mises à jour</a>
@@ -185,7 +210,7 @@
       <button class="copier" id="copier">Copier</button>
     </div>
   </div>
-  <p class="apres">Sans droits d'administrateur. Python 3.11+ est installé au besoin. Ensuite : <code>ios-ia-maj</code> pour mettre à jour,
+  <p class="apres">Sans droits d'administrateur. Il faut <b>Python 3.11 ou plus récent</b> (l'installateur l'installe au besoin) — voir le <a href="#guide">guide</a>. Ensuite : <code>ios-ia-maj</code> pour mettre à jour,
     <code>ios-ia-maj -Desinstaller</code> pour tout enlever. <a href="https://github.com/alexmarceauprevost812-source/ia-system/blob/main/install.ps1">Lis le script avant</a>.</p>
 
   <div class="pastille-vitrine">
@@ -215,6 +240,69 @@
   </div>
 </section>
 
+<div class="separateur"></div>
+<section class="boite" id="guide">
+  <h2>Guide : installer ios-ia en 5 minutes</h2>
+  <p class="chapeau">Pas besoin d'être informaticien. Suis les étapes dans l'ordre.</p>
+  <div class="etapes">
+    <div class="etape"><div><h3>Python 3.11 ou plus récent</h3>
+      <p>ios-ia est écrit en Python. Si tu ne l'as pas, l'installateur te propose de l'installer tout seul (avec winget).
+        Sinon, prends-le sur <a href="https://www.python.org/downloads/">python.org</a> : pendant l'installation, <b>coche la case « Add python.exe to PATH »</b>.</p>
+      <p class="note">⚠️ Ça doit être 3.11 ou plus (3.11, 3.12, 3.13…). Une version plus vieille, comme 3.10, ne marchera pas.</p></div></div>
+    <div class="etape"><div><h3>Ouvre PowerShell</h3>
+      <p>Appuie sur la touche <kbd class="t">⊞ Windows</kbd>, écris <code>PowerShell</code>, puis <kbd class="t">Entrée</kbd>.
+        Pas besoin de l'ouvrir « en tant qu'administrateur ».</p></div></div>
+    <div class="etape"><div><h3>Colle la commande</h3>
+      <p>Clique sur <b>Copier</b> <a href="#installer">en haut de la page</a>, puis fais un <b>clic droit</b> dans PowerShell pour coller, et <kbd class="t">Entrée</kbd>.
+        Attends les ✓ verts : ça prend une ou deux minutes.</p></div></div>
+    <div class="etape"><div><h3>Choisis ton cerveau</h3>
+      <p><b style="color:var(--bleu)">IA locale (gratuite, sans Internet)</b> : installe <a href="https://ollama.com/download">Ollama</a>, puis dans PowerShell :
+        <code>ollama pull llama3.2:3b</code> (environ 2 Go, au moins 8 Go de mémoire vive conseillés).<br>
+        <b style="color:var(--orange)">Claude (avec ton abonnement)</b> : installe Claude Code et connecte-toi une fois avec la commande <code>claude</code>.<br>
+        Sans les deux, ios-ia comprend quand même les demandes simples (« mode jeu », « gros fichiers »).</p></div></div>
+    <div class="etape"><div><h3>C'est prêt !</h3>
+      <p>La pastille ios-ia apparaît en haut au centre de l'écran, et elle revient toute seule à chaque démarrage de Windows.
+        Tu trouves aussi <b>ios-ia</b> dans le menu Démarrer et sur ton bureau.</p></div></div>
+  </div>
+
+  <div class="deux">
+    <div>
+      <h2 style="font-size:22px">Les raccourcis</h2>
+      <table class="raccourcis">
+        <tr><th>Touche ou geste</th><th>Ce que ça fait</th></tr>
+        <tr><td><kbd class="t">Ctrl</kbd> + <kbd class="t">Alt</kbd> + <kbd class="t">I</kbd></td><td>Ouvre la pastille par-dessus tes fenêtres, prête à écrire</td></tr>
+        <tr><td><kbd class="t">Entrée</kbd></td><td>Envoie ta demande</td></tr>
+        <tr><td><kbd class="t">Échap</kbd></td><td>Referme la pastille</td></tr>
+        <tr><td>Clic droit dans la pastille</td><td>Couper, copier, coller, copier la réponse</td></tr>
+        <tr><td><b style="color:var(--rouge)">■ ARRÊTER</b></td><td>Coupe ce qu'ios-ia est en train de faire</td></tr>
+        <tr><td>Clic sur <span style="color:var(--orange2)">📂 un lien ↗</span></td><td>Ouvre le fichier ou le dossier cité dans une réponse</td></tr>
+        <tr><td><code>ios-ia-maj</code></td><td>Met ios-ia à jour (dans PowerShell)</td></tr>
+        <tr><td><code>ios-ia-maj -Desinstaller</code></td><td>Enlève tout</td></tr>
+        <tr><td><code>ios-ia --mode-magique oui</code></td><td>Active le mode magique (aussi dans Réglages)</td></tr>
+      </table>
+    </div>
+    <div>
+      <h2 style="font-size:22px">Essaie ces phrases</h2>
+      <div class="phrases">
+        <div class="phrase">« mode jeu » <span>— thème rouge, fond rétro et l'état de ton ordi avant de jouer</span></div>
+        <div class="phrase">« montre-moi mes gros fichiers » <span>— trouve ce qui prend de la place</span></div>
+        <div class="phrase">« trouve la facture d'Hydro de l'été passé » <span>— recherche par le sens</span></div>
+        <div class="phrase">« qu'est-ce que j'ai à l'agenda aujourd'hui ? » <span>— ton agenda du jour</span></div>
+        <div class="phrase">« regarde mon écran » <span>— la vue (avec Claude)</span></div>
+        <div class="phrase">« annule » <span>— remet comme avant la dernière commande</span></div>
+      </div>
+    </div>
+  </div>
+
+  <h2 style="font-size:22px;margin-top:30px">Comment ça marche</h2>
+  <div class="flux">
+    <div><b>1. Tu écris</b>dans la pastille, en français, comme tu parles.</div>
+    <div><b>2. L'IA comprend</b>et propose une action : jamais elle ne la fait elle-même.</div>
+    <div><b>3. Tu vois tout</b>une fenêtre montre exactement ce qui va se passer.</div>
+    <div><b>4. Tu signes</b><code>oui</code>, <code>OUI</code> ou le nom à retaper, selon le danger.</div>
+    <div><b>5. C'est fait</b>et c'est noté au journal. Tu peux toujours « annuler ».</div>
+  </div>
+</section>
 <div class="separateur"></div>
 <section class="boite" id="securite">
   <h2>L'humain a toujours le dernier mot</h2>
