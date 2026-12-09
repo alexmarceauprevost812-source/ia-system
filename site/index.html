@@ -118,6 +118,38 @@
   .toast b { display: block; }
   .toast span { color: var(--doux); font-size: 13.5px; }
 
+  /* couleurs et détails */
+  .heros img { animation: respire 4.5s ease-in-out infinite; }
+  @keyframes respire { 0%,100% { filter: drop-shadow(0 0 26px rgba(255,138,31,.30)) drop-shadow(0 0 0 rgba(56,189,248,0)); }
+                       50% { filter: drop-shadow(0 0 18px rgba(255,138,31,.18)) drop-shadow(0 0 34px rgba(56,189,248,.35)); } }
+  .degrade { background: linear-gradient(90deg, var(--orange), #ffcf7a 45%, var(--bleu)); -webkit-background-clip: text;
+             background-clip: text; color: transparent; }
+  .bande { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 34px auto 0; max-width: 880px; }
+  .chiffre { text-align: center; padding: 14px 10px; border-radius: 14px; background: var(--carte);
+             border: 1px solid var(--ligne); position: relative; overflow: hidden; }
+  .chiffre::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+                     background: linear-gradient(90deg, var(--orange), var(--bleu)); }
+  .chiffre b { display: block; font-size: 26px; }
+  .chiffre span { color: var(--doux); font-size: 13px; }
+  .carte { position: relative; transition: transform .2s, border-color .2s, box-shadow .2s; }
+  .carte:hover { transform: translateY(-3px); }
+  .grille .carte:nth-child(odd):hover { border-color: rgba(255,138,31,.6); box-shadow: 0 10px 30px rgba(255,138,31,.10); }
+  .grille .carte:nth-child(even):hover { border-color: rgba(56,189,248,.6); box-shadow: 0 10px 30px rgba(56,189,248,.10); }
+  .grille .carte:nth-child(odd) .ico { text-shadow: 0 0 18px rgba(255,138,31,.6); }
+  .grille .carte:nth-child(even) .ico { text-shadow: 0 0 18px rgba(56,189,248,.6); }
+  .niveau { border-top: 3px solid var(--ligne); }
+  .niveau:nth-child(1) { border-top-color: var(--vert); background: linear-gradient(180deg, rgba(63,185,80,.10), var(--carte2) 60%); }
+  .niveau:nth-child(2) { border-top-color: var(--orange); background: linear-gradient(180deg, rgba(255,138,31,.10), var(--carte2) 60%); }
+  .niveau:nth-child(3) { border-top-color: var(--rouge); background: linear-gradient(180deg, rgba(248,81,73,.10), var(--carte2) 60%); }
+  .niveau:nth-child(4) { border-top-color: #6e6e78; }
+  .pastille-vitrine { margin: 26px auto 0; max-width: 880px; border-radius: 16px; overflow: hidden;
+                      border: 1px solid rgba(255,138,31,.35); box-shadow: 0 0 40px rgba(255,138,31,.12); background: #0b0b10; }
+  .pastille-vitrine img { width: 100%; display: block; }
+  .pastille-vitrine p { margin: 0; padding: 10px 14px; color: var(--doux); font-size: 13.5px; text-align: center; }
+  .demo video { width: 100%; display: block; background: #000; }
+  .demo .etiquette { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+                     background: rgba(56,189,248,.15); color: var(--bleu); margin-right: 6px; }
+  .separateur { height: 1px; max-width: 1080px; margin: 0 auto; background: linear-gradient(90deg, transparent, var(--orange), var(--bleu), transparent); opacity: .45; }
   footer { border-top: 1px solid var(--ligne); padding: 26px 0 40px; color: var(--doux); font-size: 14px; text-align: center; }
   footer .fleur { color: var(--bleu); }
   @media (max-width: 640px) { nav .liens a.cache-mobile { display: none; } .commande .corps { flex-direction: column; align-items: stretch; } }
@@ -142,7 +174,7 @@
 
 <header class="heros boite" id="installer">
   <img src="logo.png" alt="Logo ios-ia : un cerveau moitié orange, moitié bleu ciel">
-  <h1>Ton ordi, avec <span class="o">l'IA</span> au <span class="b">centre</span>.</h1>
+  <h1>Ton ordi, avec <span class="degrade">l'IA au centre</span>.</h1>
   <p class="sous">ios-ia est une couche IA open source pour Windows et LexOS. L'IA propose, <b>toi, tu décides</b> :
     rien ne se fait sans ta signature.</p>
 
@@ -155,7 +187,20 @@
   </div>
   <p class="apres">Sans droits d'administrateur. Python 3.11+ est installé au besoin. Ensuite : <code>ios-ia-maj</code> pour mettre à jour,
     <code>ios-ia-maj -Desinstaller</code> pour tout enlever. <a href="https://github.com/alexmarceauprevost812-source/ios-ia/blob/main/install.ps1">Lis le script avant</a>.</p>
+
+  <div class="pastille-vitrine">
+    <img src="pastille.png" alt="La pastille ios-ia en haut de l'écran">
+    <p>La pastille : toujours là en haut au centre. <kbd style="font:13px Consolas,monospace;background:#16161e;border:1px solid #262633;border-radius:6px;padding:1px 6px;color:#fff">Ctrl+Alt+I</kbd> et tu écris.</p>
+  </div>
+
+  <div class="bande">
+    <div class="chiffre"><b class="degrade">2</b><span>cerveaux : Claude + IA locale</span></div>
+    <div class="chiffre"><b class="degrade">4</b><span>niveaux de signature</span></div>
+    <div class="chiffre"><b class="degrade">260+</b><span>tests automatiques</span></div>
+    <div class="chiffre"><b class="degrade">100 %</b><span>open source, fait au Québec</span></div>
+  </div>
 </header>
+<div class="separateur"></div>
 
 <section class="boite" id="fonctions">
   <h2>Ce que fait ios-ia</h2>
@@ -170,6 +215,7 @@
   </div>
 </section>
 
+<div class="separateur"></div>
 <section class="boite" id="securite">
   <h2>L'humain a toujours le dernier mot</h2>
   <p class="chapeau">L'IA ne touche jamais au système elle-même : un service séparé vérifie chaque demande, la montre, et tient un journal signé.</p>
@@ -187,15 +233,19 @@
   </div>
 </section>
 
+<div class="separateur"></div>
 <section class="boite" id="demos">
   <h2>Démos</h2>
   <p class="chapeau">Filmé sur un vrai PC sous Windows 11.</p>
   <div class="demos">
-    <div class="demo"><img src="vue.gif" alt="Démo de la vue" loading="lazy"><p>👁️ <b>La vue</b> : « regarde mon écran », la capture est montrée, on signe « oui », Claude décrit (accéléré 2×).</p></div>
-    <div class="demo"><img src="bureau.gif" alt="Démo du bureau" loading="lazy"><p>🖥️ <b>Le bureau</b> : les pouvoirs, le journal des actions, puis le mode bureau avec la pastille et les docks.</p></div>
+    <div class="demo"><video src="vue.mp4" poster="vue-affiche.jpg" autoplay muted loop playsinline preload="metadata"></video>
+      <p><span class="etiquette">VIDÉO</span>👁️ <b>La vue</b> : « regarde mon écran », la capture est montrée, on signe « oui », Claude décrit (accéléré 2×).</p></div>
+    <div class="demo"><video src="bureau.mp4" poster="bureau-affiche.jpg" autoplay muted loop playsinline preload="metadata"></video>
+      <p><span class="etiquette">VIDÉO</span>🖥️ <b>Le bureau</b> : les pouvoirs, le journal des actions, puis le mode bureau avec la pastille et les docks.</p></div>
   </div>
 </section>
 
+<div class="separateur"></div>
 <section class="boite" id="maj">
   <div class="maj-tete">
     <div><h2>Mises à jour</h2><p class="chapeau" style="margin:0">Tirées en direct du dépôt GitHub. Les nouvelles depuis ta dernière visite sont en orange.</p></div>
