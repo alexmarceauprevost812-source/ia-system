@@ -1,19 +1,24 @@
 {
   "name": "ios-ia-mcp-http",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Serveur MCP HTTP local en lecture seule pour ios-ia — phase 1",
+  "description": "Serveur MCP HTTP local avec OAuth et tunnel manuel pour ios-ia — phase 2",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "mcp:http": "node src/server.js"
+    "mcp:http": "node src/server.js",
+    "mcp:tunnel": "node src/tunnel.js",
+    "mcp:revoquer": "node src/revoquer.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "cloudflared": "^0.9.0"
   }
 }
