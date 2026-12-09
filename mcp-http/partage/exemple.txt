@@ -1,0 +1,1 @@
+Fichier d’exemple public pour tester l’outil MCP lister_dossier.
