@@ -1,7 +1,7 @@
 ﻿# =============================================================================
 #  ios-ia pour Windows — l'installation en une seule commande
 #
-#    irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ios-ia/main/install.ps1 | iex
+#    irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ia-system/main/install.ps1 | iex
 #
 #  ou, depuis une copie du dépôt :
 #    powershell -ExecutionPolicy Bypass -File install.ps1
@@ -36,7 +36,7 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 try {
 
-$Depot   = "https://github.com/alexmarceauprevost812-source/ios-ia"
+$Depot   = "https://github.com/alexmarceauprevost812-source/ia-system"
 $Base    = Join-Path $env:LOCALAPPDATA "ios-ia"
 $App     = Join-Path $Base "app"
 $Venv    = Join-Path $Base "env"

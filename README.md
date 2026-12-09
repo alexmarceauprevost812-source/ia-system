@@ -80,7 +80,7 @@ Pas besoin de changer de système : ios-ia s'ajoute à ton Windows. Ouvre
 **PowerShell** et colle :
 
 ```powershell
-irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ios-ia/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ia-system/main/install.ps1 | iex
 ```
 
 Ça installe ios-ia dans ton compte (`%LOCALAPPDATA%\ios-ia`, sans droits
@@ -108,7 +108,7 @@ Claude Code et Ollama s’installent séparément ; sans eux, ios-ia fonctionne 
 Prérequis : Python 3.11 ou plus récent, Git et [Ollama](https://ollama.com/).
 
 ```bash
-git clone https://github.com/alexmarceauprevost812-source/ios-ia.git
+git clone https://github.com/alexmarceauprevost812-source/ia-system.git
 cd ios-ia
 python -m pip install -e .
 ollama pull llama3.2:3b
