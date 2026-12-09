@@ -115,6 +115,8 @@ New-Item -ItemType Directory -Force -Path $Base | Out-Null
 $git = Get-Command git -ErrorAction SilentlyContinue
 if ($git -and (Test-Path (Join-Path $App ".git"))) {
     $avant = git -C $App rev-parse HEAD
+    # Le dépôt a changé de nom (ios-ia → ia-system) : on suit la nouvelle adresse.
+    git -C $App remote set-url origin $Depot 2>$null
     git -C $App pull --ff-only --quiet
     if ($LASTEXITCODE -ne 0) { Erreur "mise à jour impossible (git pull)." }
     Ok "Code mis à jour"
