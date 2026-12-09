@@ -39,6 +39,16 @@ Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose 
 - Commandes simples hors ligne comme solution de secours.
 - Tests automatisés sans dépendance externe.
 
+## Démos
+
+**👁️ La vue** : Claude demande à voir l'écran, tu vois la capture exacte, tu tapes « oui », il décrit (accéléré 2×).
+
+<p align="center"><img src="docs/demos/vue.gif" alt="Démo de la vue : capture montrée, signature oui, description de l'écran" width="820"></p>
+
+**🖥️ Le bureau** : mode fenêtre (pouvoirs, journal des actions), puis mode bureau avec la pastille et les docks.
+
+<p align="center"><img src="docs/demos/bureau.gif" alt="Démo du bureau ios-ia sous Windows" width="820"></p>
+
 ## Mode magique ✨ (Claude propose, tu décides)
 
 Avec le cerveau **Claude**, ios-ia peut proposer une vraie commande quand aucun pouvoir connu ne suffit.
