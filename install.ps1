@@ -1,7 +1,7 @@
 ﻿# =============================================================================
 #  ios-ia pour Windows — l'installation en une seule commande
 #
-#    irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ia-system/main/install.ps1 | iex
+#    iex ((irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ia-system/main/install.ps1) -replace '^\uFEFF','')
 #
 #  ou, depuis une copie du dépôt :
 #    powershell -ExecutionPolicy Bypass -File install.ps1
