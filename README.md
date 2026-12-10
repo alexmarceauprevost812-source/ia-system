@@ -1,138 +1,91 @@
-<p align="center"><img src="docs/logo-ios-ia.png" alt="Logo ios-ia : un cerveau moitié orange (Claude), moitié bleu ciel (IA locale)" width="220"></p>
+<p align="center"><img src="docs/logo-ios-ia.png" alt="Logo ios-ia : un cerveau moitié orange (Claude), moitié bleu ciel (IA locale)" width="200"></p>
 
-# ios-ia
+<h1 align="center">ios-ia</h1>
 
-**Un système d’exploitation open source pensé autour de l’intelligence artificielle locale.**
+<p align="center">
+  <b>Ton ordi, avec l’IA au centre.</b><br>
+  Un système open source pensé autour de l’intelligence artificielle locale · Produit du Québec ⚜️
+</p>
 
-> **État actuel : prototype 0.4 en espace utilisateur.** Ce dépôt ne contient pas encore un système d’exploitation démarrable. Il comprend une interface graphique de bureau, un terminal IA, un cerveau hybride optionnel et un service système séparé avec permissions et journal.
+<p align="center">
+  <a href="#-installer">Installer</a> ·
+  <a href="#-premiers-pas">Premiers pas</a> ·
+  <a href="#-mode-magique-claude-propose-tu-décides">Mode magique</a> ·
+  <a href="#-documentation">Documentation</a>
+</p>
 
-## Vision
+> **État actuel : prototype 0.4 en espace utilisateur.** ios-ia s’installe par-dessus Windows ou Linux. Ce n’est pas encore un système d’exploitation qui démarre tout seul : c’est une interface graphique de bureau, un terminal IA, un cerveau hybride (Claude + IA locale) et un service système séparé, avec permissions et journal.
 
-ios-ia vise à construire progressivement un environnement Linux où l’IA est une interface native du système : elle peut dialoguer avec l’utilisateur et demander des actions concrètes, sans recevoir un accès arbitraire à la machine.
+---
 
-Le projet est indépendant d’Apple et ne cherche pas à copier iOS. Il repose sur trois principes :
+## 🚀 Installer
 
-- **IA par défaut** : un modèle local via Ollama constitue le point d’entrée principal.
-- **Local d’abord** : les données et les demandes restent sur la machine lorsque le modèle local est utilisé.
-- **Pouvoir limité** : l’IA produit une intention structurée ; un courtier d’actions vérifie chaque demande avant son exécution.
+### Windows : une seule commande
 
-## Fonctionnalités de la version 0.4
-
-- Interface graphique PC noire et orange avec `ios-ia-gui`.
-- Conversation IA sans blocage de la fenêtre et mémoire de session.
-- Indicateur du cerveau actif : Claude en orange, Ollama en bleu ciel.
-- Confirmation graphique des actions sensibles et journal visible.
-- Fonds unis temporaires en attendant les images définitives.
-- Processus système séparé `ios-ia-service`, utilisé obligatoirement par le terminal et l’interface via JSONL.
-- Confirmation humaine relayée par le service : l’IA ne peut pas s’auto-accorder une action.
-- Permissions lisibles dans `permissions.json`, avec refus de toute action absente.
-- Applications autorisées par système, dont Notepad, Explorateur, Edge et Code sous Windows, sans chemin ni argument venant de l’IA.
-- Journal JSONL consultable avec `/journal`, sans contenu des conversations.
-- Politique visible avec `/permissions`.
-- Terminal interactif guidé en orange, lancé avec la commande `ios-ia`.
-- Conversation ou demande d’action en langage naturel avec Ollama.
-- Contexte conservé pendant la session et effaçable avec `/nouveau`.
-- Modèle configurable, `llama3.2:3b` par défaut.
-- Actions système initiales : ouvrir une application autorisée, lister des fichiers et afficher la configuration.
-- Simulation des ouvertures d’applications par défaut ; `--execute` est nécessaire pour une exécution réelle.
-- Navigation limitée au dossier de travail.
-- Commandes simples hors ligne comme solution de secours.
-- Tests automatisés sans dépendance externe.
-
-## Démos
-
-**👁️ La vue** : Claude demande à voir l'écran, tu vois la capture exacte, tu tapes « oui », il décrit (accéléré 2×).
-
-<p align="center"><img src="docs/demos/vue.gif" alt="Démo de la vue : capture montrée, signature oui, description de l'écran" width="820"></p>
-
-**🖥️ Le bureau** : mode fenêtre (pouvoirs, journal des actions), puis mode bureau avec la pastille et les docks.
-
-<p align="center"><img src="docs/demos/bureau.gif" alt="Démo du bureau ios-ia sous Windows" width="820"></p>
-
-## Mode magique ✨ (Claude propose, tu décides)
-
-Avec le cerveau **Claude**, ios-ia peut proposer une vraie commande quand aucun pouvoir connu ne suffit.
-L'humain garde toujours le dernier mot :
-
-- désactivé par défaut — Réglages › « Mode magique », ou `ios-ia --mode-magique oui` ;
-- chaque commande est **montrée telle quelle** et ne s'exécute que si tu **tapes le mot « oui »** au complet (ta signature ; un clic ou « o » ne suffit pas) ;
-- 🟢 regarde seulement · 🟠 modifie quelque chose → tape « oui » ;
-- 🔴 dangereuse (effacer un fichier précis, fermer un programme, redémarrer…) → tape « OUI » en majuscules ;
-- ⛔ interdite, même signée : sudo, disques, code caché ou téléchargé (`curl | sh`), secrets,
-  effacer en masse (`~`, `/`, `*`, dossier courant) ;
-- pour effacer, tu **retapes le nom** de ce qui sera effacé (copier-coller à la souris permis), et ça va à la corbeille ;
-- **règle du trio mortel** : si la conversation contient du contenu pas fiable (texte collé, lien, fichier
-  téléchargé), plus aucune commande réseau, et une modification demande « OUI » ;
-- plans de 2 à 6 commandes signés une fois ; la pastille montre l'étape en cours et **■ ARRÊTER** coupe la commande ;
-- au plus 10 commandes par minute ;
-- **la cage** (LexOS / Linux / WSL2, avec `bubblewrap`) : la commande voit tout le système en lecture seule,
-  écrit seulement dans le dossier visé et n'a pas Internet sauf si elle en a besoin ;
-- **↩️ Annuler** : avant une modification, une copie de sécurité est faite ; « Annuler cette action »
-  (ou dire « annule ») remet tout comme avant, et la version d'après va à la corbeille ;
-- **👁️ la vue** : Claude peut demander à voir ton écran ; tu vois la capture exacte avant, tu tapes « oui »,
-  elle part sans aucun outil et elle est effacée tout de suite ; la conversation devient « pas fiable » ;
-- l'IA locale (Ollama) ne peut jamais proposer de commande : le service la refuse ;
-- durée limitée (2 min), sortie limitée, chaque commande est inscrite au journal.
-
-## Installer sur Windows en une commande
-
-Pas besoin de changer de système : ios-ia s'ajoute à ton Windows. Ouvre
-**PowerShell** et colle :
+Ouvre **PowerShell** (pas besoin d’être administrateur) et colle :
 
 ```powershell
-irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ia-system/main/install.ps1 | iex
+iex ((irm https://raw.githubusercontent.com/alexmarceauprevost812-source/ia-system/main/install.ps1) -replace '^﻿','')
 ```
 
-Ça installe ios-ia dans ton compte (`%LOCALAPPDATA%\ios-ia`, sans droits
-d'administrateur), l'ajoute au menu Démarrer, met **l'îlot** (la pastille ios-ia
-en haut au centre) au démarrage de Windows et ajoute la commande `ios-ia`.
-Python 3.11+ est nécessaire : s'il manque, l'installateur propose de l'installer
-avec `winget`. Relancer la commande (ou `ios-ia-maj`) met à jour ;
-`ios-ia-maj -Desinstaller` enlève tout. Lis le script avant de le lancer :
-[install.ps1](install.ps1).
+L’installateur :
 
-## Télécharger pour Windows (sans Python)
+1. vérifie Python 3.11+ (et propose de l’installer avec `winget` s’il manque) ;
+2. installe ios-ia dans ton compte, dans `%LOCALAPPDATA%\ios-ia`, sans droits d’administrateur ;
+3. ajoute ios-ia au menu Démarrer et sur le bureau ;
+4. lance **l’îlot** (la pastille ios-ia en haut au centre) au démarrage de Windows ;
+5. ajoute le raccourci **Ctrl+Alt+I** et les commandes `ios-ia` et `ios-ia-maj`.
 
-GitHub fabrique automatiquement trois programmes Windows à chaque mise à jour de `main` :
+Rien n’est envoyé nulle part : tes réglages et ton journal restent dans `%APPDATA%\ios-ia`. Tu peux [lire le script](install.ps1) avant de le lancer.
 
-- `ios-ia.exe` : le terminal IA ;
-- `ios-ia-bureau.exe` : l’interface graphique (cerveau hybride par défaut) ;
-- `ios-ia-banc.exe` : le banc d’attaques en français.
+| Pour… | Commande |
+| --- | --- |
+| Mettre à jour | `ios-ia-maj` (ou relancer la commande d’installation) |
+| Tout enlever | `ios-ia-maj -Desinstaller` |
 
-Pour les obtenir : onglet **Actions** du dépôt → **Version Windows** → la dernière exécution réussie → **ios-ia-windows** (zip). Les versions officielles (étiquettes `v*`) apparaissent aussi dans **Releases**.
+### Linux, LexOS ou WSL2
 
-Claude Code et Ollama s’installent séparément ; sans eux, ios-ia fonctionne avec les règles hors ligne.
-
-## Démarrage rapide
-
-Prérequis : Python 3.11 ou plus récent, Git et [Ollama](https://ollama.com/).
+Prérequis : Python 3.11+, Git et [Ollama](https://ollama.com/).
 
 ```bash
 git clone https://github.com/alexmarceauprevost812-source/ia-system.git
-cd ios-ia
+cd ia-system
 python -m pip install -e .
 ollama pull llama3.2:3b
 ```
 
-Démarre Ollama dans un autre terminal s’il ne fonctionne pas déjà :
+Si Ollama ne tourne pas déjà, démarre-le dans un autre terminal :
 
 ```bash
 ollama serve
 ```
 
-Puis lance l’interface graphique :
+### Windows sans Python (.exe)
 
-```bash
-ios-ia-gui
-```
+GitHub fabrique trois programmes Windows à chaque mise à jour de `main` :
 
-Ou le terminal interactif :
+| Programme | Rôle |
+| --- | --- |
+| `ios-ia.exe` | le terminal IA |
+| `ios-ia-bureau.exe` | l’interface graphique (cerveau hybride par défaut) |
+| `ios-ia-banc.exe` | le banc d’attaques en français |
 
-```bash
-ios-ia
-```
+Pour les obtenir : onglet **Actions** → **Version Windows** → dernière exécution réussie → **ios-ia-windows** (zip). Les versions officielles (étiquettes `v*`) sont aussi dans **Releases**.
 
-Tu peux parler naturellement ou utiliser `/aide` pour découvrir les commandes. Il est aussi possible d’envoyer une demande unique :
+> Claude Code et Ollama s’installent séparément. Sans eux, ios-ia fonctionne quand même avec ses règles hors ligne.
+
+---
+
+## 👋 Premiers pas
+
+| Pour… | Fais… |
+| --- | --- |
+| Ouvrir la pastille, n’importe où (Windows) | **Ctrl+Alt+I** |
+| Ouvrir l’interface graphique | `ios-ia-gui` ou **ios-ia** dans le menu Démarrer |
+| Ouvrir le terminal IA | `ios-ia` |
+| Voir toutes les commandes | `/aide` dans le terminal |
+
+Parle-lui normalement, ou envoie une demande unique :
 
 ```bash
 ios-ia "Bonjour, que peux-tu faire ?"
@@ -140,39 +93,109 @@ ios-ia "Ouvre Firefox"
 ios-ia "Liste les fichiers du dossier courant"
 ```
 
-Le terminal interactif et les demandes uniques avec `--execute` demandent une confirmation avant chaque ouverture. Pour une demande unique :
+Par défaut, les ouvertures d’applications sont **simulées**. Pour qu’elles se fassent pour vrai, ajoute `--execute` : ios-ia te demandera ta confirmation avant chaque action.
 
 ```bash
 ios-ia --execute "Ouvre Firefox"
 ```
 
-Sans Ollama, le moteur de secours reconnaît quelques commandes simples :
+Sans Ollama ni Claude, le moteur de secours comprend quelques commandes simples :
 
 ```bash
 ios-ia --provider regles "Liste les fichiers"
 ```
 
-## Cerveau hybride : Claude + IA locale
+---
 
-ios-ia peut utiliser deux cerveaux :
+## 🎬 Démos
 
-- **Claude** (gros cerveau, dans le cloud) via la commande officielle `claude -p` de Claude Code ;
-- **Ollama** (petit cerveau, 100 % local).
+| 👁️ La vue | 🖥️ Le bureau |
+| --- | --- |
+| [![La vue : Claude demande à voir l’écran, tu vois la capture exacte, tu tapes « oui »](site/vue-affiche.jpg)](site/vue.mp4) | [![Le bureau ios-ia sous Windows : pastille, docks et journal des actions](site/bureau-affiche.jpg)](site/bureau.mp4) |
+| Claude demande à voir l’écran, tu vois la capture exacte, tu tapes « oui », il décrit. | Mode fenêtre (pouvoirs, journal des actions), puis mode bureau avec la pastille et les docks. |
 
-Avec `--provider hybride`, ios-ia essaie Claude d’abord, puis Ollama, puis le moteur de règles hors ligne. Le système continue donc de fonctionner sans Internet ou quand le crédit Claude est épuisé.
+Clique sur une image pour voir la vidéo.
+
+---
+
+## ✨ Ce que ios-ia sait faire (version 0.4)
+
+ios-ia repose sur trois principes :
+
+- **IA par défaut** : l’IA est la porte d’entrée du système.
+- **Local d’abord** : avec le modèle local, tes données et tes demandes restent sur ta machine.
+- **Pouvoir limité** : l’IA produit seulement une *intention* ; un courtier d’actions la vérifie avant de faire quoi que ce soit.
+
+**Interface**
+- Interface graphique noire et orange (`ios-ia-gui`), îlot et pastille en haut de l’écran.
+- Indicateur du cerveau actif : Claude en orange, Ollama en bleu ciel.
+- Conversation sans blocage de la fenêtre, avec mémoire de session (`/nouveau` pour l’effacer).
+- Terminal interactif guidé en orange (`ios-ia`).
+
+**Sécurité**
+- Service système séparé (`ios-ia-service`), utilisé obligatoirement par le terminal et l’interface.
+- Confirmation humaine relayée par le service : l’IA ne peut pas s’accorder une action elle-même.
+- Permissions lisibles dans `permissions.json` ; toute action absente est refusée (`/permissions` pour les voir).
+- Journal des actions signé, sans le contenu des conversations (`/journal` pour le consulter).
+- Applications autorisées par système (sous Windows : Notepad, Explorateur, Edge, Code…), sans chemin ni argument venant de l’IA.
+- Navigation limitée au dossier de travail.
+
+**Actions de base**
+- Ouvrir une application autorisée, lister des fichiers, afficher la configuration.
+- Tests automatisés sans dépendance externe.
+
+---
+
+## 🪄 Mode magique (Claude propose, tu décides)
+
+Avec le cerveau **Claude**, ios-ia peut proposer une vraie commande quand aucun pouvoir connu ne suffit. Tu gardes toujours le dernier mot.
+
+- **Désactivé par défaut** : Réglages › « Mode magique », ou `ios-ia --mode-magique oui`.
+- Chaque commande est **montrée telle quelle** et ne s’exécute que si tu **tapes le mot « oui »** au complet (c’est ta signature : un clic ou « o » ne suffit pas).
+
+| Niveau | Exemple | Pour accepter |
+| --- | --- | --- |
+| 🟢 Regarde seulement | lister, lire | taper « oui » |
+| 🟠 Modifie quelque chose | créer, renommer | taper « oui » |
+| 🔴 Dangereux | effacer un fichier précis, fermer un programme, redémarrer | taper « OUI » en majuscules |
+| ⛔ Interdit, même signé | sudo, disques, code caché ou téléchargé (`curl \| sh`), secrets, effacement en masse (`~`, `/`, `*`, dossier courant) | impossible |
+
+Les autres garde-fous :
+
+- **Effacer** : tu retapes le nom de ce qui sera effacé (copier-coller permis), et ça va à la corbeille.
+- **Règle du trio mortel** : si la conversation contient du contenu pas fiable (texte collé, lien, fichier téléchargé), plus aucune commande réseau n’est permise, et une modification demande « OUI ».
+- **Plans** de 2 à 6 commandes, signés une seule fois ; la pastille montre l’étape en cours et **■ ARRÊTER** coupe la commande.
+- **La cage** (LexOS / Linux / WSL2, avec `bubblewrap`) : la commande voit le système en lecture seule, écrit seulement dans le dossier visé et n’a pas Internet sauf si elle en a besoin.
+- **↩️ Annuler** : une copie de sécurité est faite avant chaque modification ; « Annuler cette action » (ou dire « annule ») remet tout comme avant.
+- **👁️ La vue** : Claude peut demander à voir ton écran ; tu vois la capture exacte avant, tu tapes « oui », elle part sans aucun outil et elle est effacée tout de suite. La conversation devient alors « pas fiable ».
+- L’IA locale (Ollama) ne peut **jamais** proposer de commande : le service la refuse.
+- Au plus 10 commandes par minute, durée limitée (2 min), sortie limitée, et chaque commande est inscrite au journal.
+
+---
+
+## 🧠 Cerveau hybride : Claude + IA locale
+
+| Cerveau | Où | Couleur |
+| --- | --- | --- |
+| **Claude**, le gros cerveau | dans le cloud, avec la commande officielle `claude -p` de Claude Code | 🟠 orange |
+| **Ollama**, le petit cerveau | 100 % local | 🔵 bleu ciel |
+
+Avec `--provider hybride`, ios-ia essaie Claude d’abord, puis Ollama, puis les règles hors ligne. Il continue donc de fonctionner sans Internet ou quand le crédit Claude est épuisé.
 
 ```bash
-# Une seule fois : installer Claude Code et se connecter avec son compte Claude
+# Une seule fois : installer Claude Code et te connecter avec ton compte Claude
 claude
 # Ensuite
 ios-ia --provider hybride "Ouvre Firefox"
 ```
 
-L’IA locale reste le choix par défaut : rien n’est envoyé au cloud sans que l’utilisateur choisisse `claude` ou `hybride`. Claude ne reçoit aucun outil : comme Ollama, il propose seulement une intention JSON que le courtier d’actions vérifie (avec le mode magique, cette intention peut être une commande à signer).
+En ligne de commande, l’IA locale reste le choix par défaut : rien ne part dans le cloud sans que tu choisisses `claude` ou `hybride`. (L’installateur Windows règle l’îlot et la commande `ios-ia` en mode `hybride`.) Claude ne reçoit aucun outil : comme Ollama, il propose seulement une intention que le courtier d’actions vérifie.
 
 **Abonnement et conditions d’utilisation.** Chaque personne utilise **son propre** compte Claude, connecté sur sa propre machine avec Claude Code. Avec un forfait Pro ou Max, l’usage de `claude -p` est compté dans le crédit mensuel Agent SDK du forfait. ios-ia ne lit, ne copie et ne partage aucun identifiant. Si la variable `ANTHROPIC_API_KEY` est définie, Claude Code utilise cette clé API (facturée à l’usage) au lieu de l’abonnement.
 
-## Configuration
+---
+
+## ⚙️ Configuration
 
 | Option | Variable d’environnement | Valeur par défaut |
 | --- | --- | --- |
@@ -181,10 +204,12 @@ L’IA locale reste le choix par défaut : rien n’est envoyé au cloud sans qu
 | `--claude-model` | `IOS_IA_CLAUDE_MODEL` | `sonnet` |
 | `--ollama-url` | `IOS_IA_OLLAMA_URL` | `http://127.0.0.1:11434` |
 | `--execute` | — | `false` |
-| `--journal` | `IOS_IA_JOURNAL` | Fichier utilisateur `ios-ia/actions.jsonl` |
-| `--permissions` | `IOS_IA_PERMISSIONS` | Fichier utilisateur `ios-ia/permissions.json` |
+| `--journal` | `IOS_IA_JOURNAL` | fichier utilisateur `ios-ia/actions.jsonl` |
+| `--permissions` | `IOS_IA_PERMISSIONS` | fichier utilisateur `ios-ia/permissions.json` |
 
-## Architecture cible
+---
+
+## 🏗️ Architecture
 
 ```text
 Interface noire et orange
@@ -208,22 +233,30 @@ Interface noire et orange
  Applications, fichiers et réglages système
 ```
 
-L’IA ne reçoit **aucune commande shell générale** : seul le mode magique (désactivé par défaut, réservé à Claude) permet de proposer une commande, que l’humain voit et signe en tapant « oui ». Chaque action possède un schéma, une liste d’arguments autorisés et une politique d’exécution.
+L’IA ne reçoit **aucune commande shell générale**. Seul le mode magique (désactivé par défaut, réservé à Claude) permet de proposer une commande, que tu vois et signes en tapant « oui ». Chaque action possède un schéma, une liste d’arguments autorisés et une politique d’exécution.
 
-## Documentation
+Le projet est indépendant d’Apple et ne cherche pas à copier iOS.
 
-- [Guide de l’interface graphique](docs/GUI.md)
-- [Guide du terminal IA](docs/TERMINAL.md)
-- [Service système et journal](docs/SERVICE.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Feuille de route](docs/ROADMAP.md)
-- [Direction visuelle](docs/DESIGN.md)
-- [Pouvoirs système](docs/POUVOIRS.md)
-- [Personnalisation](docs/PERSONNALISATION.md)
-- [Banc d’attaques en français](docs/BANC-ATTAQUES.md)
-- [Sécurité](SECURITY.md)
-- [Contribution](CONTRIBUTING.md)
+---
 
-## Licence
+## 📚 Documentation
+
+| Guide | Contenu |
+| --- | --- |
+| [Interface graphique](docs/GUI.md) | fenêtres, îlot, docks |
+| [Terminal IA](docs/TERMINAL.md) | commandes et usage |
+| [Service système et journal](docs/SERVICE.md) | `ios-ia-service`, journal signé |
+| [Pouvoirs système](docs/POUVOIRS.md) | ce que l’IA a le droit de faire |
+| [Personnalisation](docs/PERSONNALISATION.md) | thèmes, fonds, réglages |
+| [Banc d’attaques](docs/BANC-ATTAQUES.md) | tests de sécurité en français |
+| [Architecture](docs/ARCHITECTURE.md) | comment tout s’emboîte |
+| [Direction visuelle](docs/DESIGN.md) | couleurs et style |
+| [Feuille de route](docs/ROADMAP.md) | la suite du projet |
+| [Sécurité](SECURITY.md) | modèle de confiance et garanties |
+| [Contribuer](CONTRIBUTING.md) | participer au projet |
+
+---
+
+## 📄 Licence
 
 Projet publié sous licence MIT. Voir [LICENSE](LICENSE).
