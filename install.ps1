@@ -7,7 +7,11 @@
 #    powershell -ExecutionPolicy Bypass -File install.ps1
 #
 #  Ce que ça fait (tout dans TON compte, sans droits d'administrateur) :
-#    1. vérifie Python 3.11+ (propose de l'installer avec winget s'il manque) ;
+#  ou, depuis le kit USB : double-clic sur INSTALLER.cmd (marche sans Internet).
+#
+#  Ce que ça fait (tout dans TON compte, sans droits d'administrateur) :
+#    1. vérifie Python 3.11+ ; s'il manque, l'installe avec winget, ou sinon
+#       avec l'installateur officiel de python.org (signature vérifiée) ;
 #    2. télécharge ios-ia (git s'il est là, sinon l'archive ZIP de GitHub) ;
 #    3. l'installe dans son propre dossier : %LOCALAPPDATA%\ios-ia ;
 #    4. ajoute ios-ia au menu Démarrer, l'îlot au démarrage de Windows, et la
@@ -26,7 +30,10 @@ param(
     [switch]$Desinstaller,
     [switch]$SansIlot,
     [switch]$DejaRelance,
-    [string]$Branche = "main"
+    [string]$Branche = "main",
+    #  Dossier du kit USB (INSTALLER.cmd le donne) : Python, code et paquets
+    #  sont pris sur la clé, sans Internet.
+    [string]$Kit = ""
 )
 #  Lancé par « irm … | iex », ce script tourne DANS la session de la personne :
 #  ses préférences sont remises comme avant à la fin (bloc finally).
@@ -95,17 +102,46 @@ function Trouver-Python {
     }
     return $null
 }
+#  Installateur officiel de python.org, utilisé si winget manque ou est brisé
+#  (ex. erreur 0x8a15000f), ou pris directement sur la clé USB du kit.
+$PythonVersion = "3.12.10"
+$PythonUrl     = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-amd64.exe"
+function Installer-Python-Officiel {
+    $exe = $null
+    if ($Kit) {
+        $exe = Get-ChildItem (Join-Path $Kit "python") -Filter "python-*-amd64.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+        if ($exe) { Info "Installateur Python trouvé sur la clé : $exe" }
+    }
+    if (-not $exe) {
+        $exe = Join-Path $env:TEMP "python-$PythonVersion-amd64.exe"
+        Info "Téléchargement de Python $PythonVersion depuis python.org…"
+        try { Invoke-WebRequest $PythonUrl -OutFile $exe -UseBasicParsing }
+        catch { Info "Téléchargement impossible : $($_.Exception.Message)"; return }
+    }
+    $sig = Get-AuthenticodeSignature $exe
+    if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Python Software Foundation") {
+        Info "L'installateur Python n'est pas signé par la Python Software Foundation : on ne le lance pas."
+        return
+    }
+    Info "Installation de Python $PythonVersion pour ton compte (1 à 2 minutes)…"
+    $p = Start-Process $exe -ArgumentList "/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_tcltk=1", "Include_launcher=1", "Include_test=0" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { Info "L'installateur Python a terminé avec le code $($p.ExitCode)." }
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
+}
 $Python = Trouver-Python
 if (-not $Python) {
     Info "Python 3.11 ou plus récent est nécessaire (gratuit, open source)."
-    if (Get-Command winget -ErrorAction SilentlyContinue) {
-        $ok = Read-Host "L'installer maintenant avec winget, pour ton compte seulement ? (o/N)"
-        if ($ok -match '^(o|oui|y|yes)$') {
-            winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
+    $ok = Read-Host "L'installer maintenant, pour ton compte seulement ? (o/N)"
+    if ($ok -match '^(o|oui|y|yes)$') {
+        if (-not $Kit -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+            winget install -e --id Python.Python.3.12 --scope user --source winget --accept-package-agreements --accept-source-agreements
             $Python = Trouver-Python
+            if (-not $Python) { Info "winget n'a pas réussi : on passe par l'installateur officiel de python.org." }
         }
+        if (-not $Python) { Installer-Python-Officiel; $Python = Trouver-Python }
     }
-    if (-not $Python) { Erreur "Installe Python 3.12 depuis https://www.python.org/downloads/ (coche « tcl/tk »), puis relance cette commande." }
+    if (-not $Python) { Erreur "Installe Python 3.12 depuis https://www.python.org/downloads/ (coche « Add python.exe to PATH »), puis relance cette commande." }
 }
 Ok "Python trouvé : $Python"
 
@@ -113,7 +149,18 @@ Ok "Python trouvé : $Python"
 Titre "ios-ia"
 New-Item -ItemType Directory -Force -Path $Base | Out-Null
 $git = Get-Command git -ErrorAction SilentlyContinue
-if ($git -and (Test-Path (Join-Path $App ".git"))) {
+$KitZip = if ($Kit) { Join-Path $Kit "ia-system.zip" } else { "" }
+if ($KitZip -and (Test-Path $KitZip)) {
+    $tmp = Join-Path $env:TEMP "ios-ia-kit"
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    Expand-Archive $KitZip -DestinationPath $tmp -Force
+    $racine = Get-ChildItem $tmp -Recurse -Filter "pyproject.toml" | Select-Object -First 1
+    if (-not $racine) { Erreur "ia-system.zip sur la clé ne contient pas ios-ia." }
+    if (Test-Path $App) { Remove-Item $App -Recurse -Force }
+    Move-Item $racine.DirectoryName $App
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Ok "Code copié depuis la clé USB"
+} elseif ($git -and (Test-Path (Join-Path $App ".git"))) {
     $avant = git -C $App rev-parse HEAD
     # Le dépôt a changé de nom (ios-ia → ia-system) : on suit la nouvelle adresse.
     git -C $App remote set-url origin $Depot 2>$null
@@ -158,9 +205,18 @@ if (-not (Test-Path (Join-Path $Venv "Scripts\python.exe"))) {
 }
 $Py  = Join-Path $Venv "Scripts\python.exe"
 $Pyw = Join-Path $Venv "Scripts\pythonw.exe"
-& $Py -m pip install --upgrade pip --quiet --disable-pip-version-check
-& $Py -m pip install --upgrade --force-reinstall --no-deps --quiet --disable-pip-version-check $App
-& $Py -m pip install --quiet --disable-pip-version-check $App
+#  Avec le kit USB : les paquets (Pillow, psutil, setuptools) viennent du dossier
+#  « roues » de la clé. Sinon, ou s'il en manque un, ils viennent d'Internet.
+$Roues = if ($Kit) { Join-Path $Kit "roues" } else { "" }
+$HorsLigne = @()
+if ($Roues -and (Test-Path $Roues)) { $HorsLigne = @("--no-index", "--find-links", $Roues) }
+if (-not $HorsLigne) { & $Py -m pip install --upgrade pip --quiet --disable-pip-version-check }
+& $Py -m pip install @HorsLigne --upgrade --force-reinstall --no-deps --quiet --disable-pip-version-check $App
+& $Py -m pip install @HorsLigne --quiet --disable-pip-version-check $App
+if ($LASTEXITCODE -ne 0 -and $HorsLigne) {
+    Info "Un paquet manque sur la clé : on essaie avec Internet."
+    & $Py -m pip install --quiet --disable-pip-version-check $App
+}
 if ($LASTEXITCODE -ne 0) { Erreur "l'installation d'ios-ia a échoué (pip)." }
 & (Join-Path $Venv "Scripts\ios-ia.exe") --maj-permissions | Out-Null
 Ok "ios-ia installé dans $Base"
@@ -223,6 +279,40 @@ try { Start-Process "ie4uinit.exe" -ArgumentList "-show" -WindowStyle Hidden -Er
 Titre "Cerveau de l'IA"
 if (Get-Command claude -ErrorAction SilentlyContinue) { Ok "Claude Code trouvé : ios-ia l'utilisera en premier" }
 else { Info "Claude Code absent : ios-ia utilisera l'IA locale (Ollama) ou ses règles hors ligne." }
+#  Kit USB : installe Ollama (IA locale) et copie le modèle depuis la clé, si besoin.
+$OllamaExe = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+function Ollama-Trouve { return ((Get-Command ollama -ErrorAction SilentlyContinue) -or (Test-Path $OllamaExe)) }
+if ($Kit -and (Test-Path (Join-Path $Kit "ollama"))) {
+    $KitOllama = Join-Path $Kit "ollama"
+    $setup = Join-Path $KitOllama "OllamaSetup.exe"
+    if (-not (Ollama-Trouve) -and (Test-Path $setup)) {
+        $sig = Get-AuthenticodeSignature $setup
+        if ($sig.Status -eq "Valid" -and $sig.SignerCertificate.Subject -match "Ollama") {
+            Info "Installation d'Ollama (IA locale) depuis la clé (1 à 3 minutes)…"
+            Start-Process $setup -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES" -Wait
+            $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
+            if (Ollama-Trouve) { Ok "Ollama installé" } else { Info "Ollama ne s'est pas installé." }
+        } else { Info "OllamaSetup.exe sur la clé n'est pas signé par Ollama : on ne le lance pas." }
+    }
+    $modelesKit = Join-Path $KitOllama "models"
+    if (Test-Path $modelesKit) {
+        $modelesPc = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE ".ollama\models" }
+        Info "Copie du modèle d'IA locale depuis la clé (quelques minutes, ~2 Go)…"
+        New-Item -ItemType Directory -Force -Path $modelesPc | Out-Null
+        #  /XC /XN /XO : ne recopie pas ce qui est déjà là ; robocopy renvoie < 8 si tout va bien.
+        robocopy $modelesKit $modelesPc /E /XC /XN /XO /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -lt 8) { Ok "Modèle llama3.2:3b copié" } else { Info "La copie du modèle a échoué (robocopy $LASTEXITCODE)." }
+        $global:LASTEXITCODE = 0
+    }
+    if (Ollama-Trouve) {
+        try { Invoke-WebRequest "http://127.0.0.1:11434/api/tags" -UseBasicParsing -TimeoutSec 2 | Out-Null }
+        catch {
+            $o = if (Test-Path $OllamaExe) { $OllamaExe } else { "ollama" }
+            Start-Process $o -ArgumentList "serve" -WindowStyle Hidden
+            Start-Sleep -Seconds 4
+        }
+    }
+}
 try {
     Invoke-WebRequest "http://127.0.0.1:11434/api/tags" -UseBasicParsing -TimeoutSec 2 | Out-Null
     Ok "Ollama (IA locale) répond"
