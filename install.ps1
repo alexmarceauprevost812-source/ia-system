@@ -104,7 +104,7 @@ function Trouver-Python {
 }
 #  Installateur officiel de python.org, utilisé si winget manque ou est brisé
 #  (ex. erreur 0x8a15000f), ou pris directement sur la clé USB du kit.
-$PythonVersion = "3.12.10"
+$PythonVersion = "3.13.17"
 $PythonUrl     = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-amd64.exe"
 function Installer-Python-Officiel {
     $exe = $null
@@ -289,7 +289,9 @@ if ($Kit -and (Test-Path (Join-Path $Kit "ollama"))) {
         $sig = Get-AuthenticodeSignature $setup
         if ($sig.Status -eq "Valid" -and $sig.SignerCertificate.Subject -match "Ollama") {
             Info "Installation d'Ollama (IA locale) depuis la clé (1 à 3 minutes)…"
-            Start-Process $setup -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES" -Wait
+            #  On attend seulement l'installateur (pas Ollama, qu'il lance à la fin et qui reste ouvert).
+            $p = Start-Process $setup -ArgumentList "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES" -PassThru
+            $p.WaitForExit()
             $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
             if (Ollama-Trouve) { Ok "Ollama installé" } else { Info "Ollama ne s'est pas installé." }
         } else { Info "OllamaSetup.exe sur la clé n'est pas signé par Ollama : on ne le lance pas." }
