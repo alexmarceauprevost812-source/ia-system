@@ -69,14 +69,31 @@ def save(items):
 
 
 def parse_time(text):
-    """« 14:30 », « 14h30 », « 9 h », « 9 » -> « 09:30 » / « 09:00 » ; ValueError sinon."""
-    cleaned = text.strip().lower().replace('h', ':').replace(' ', '')
+    """« 14:30 », « 14h30 », « 14 h 30 », « 9 h », « 9 », « 2:30 pm », « midi » -> « HH:MM ».
+
+    ValueError (avec un message clair) sinon."""
+    cleaned = text.strip().lower().replace(' ', '').replace('.', ':')
     if not cleaned:
         raise ValueError('heure vide')
+    special = {'midi': '12:00', 'minuit': '00:00'}
+    if cleaned in special:
+        return special[cleaned]
+    suffix = ''
+    for end in ('am', 'pm', 'a:m:', 'p:m:'):
+        if cleaned.endswith(end):
+            suffix, cleaned = end[0], cleaned[:-len(end)]
+            break
+    cleaned = cleaned.replace('h', ':').rstrip(':')
     hours, _, minutes = cleaned.partition(':')
+    if not hours.isdigit() or (minutes and not minutes.isdigit()):
+        raise ValueError(f'Heure pas comprise : « {text.strip()} ». Ex. : 14h30, 9 h, 2:30 pm')
     hour, minute = int(hours), int(minutes or 0)
+    if suffix:
+        if not 1 <= hour <= 12:
+            raise ValueError(f'Heure pas comprise : « {text.strip()} ».')
+        hour = hour % 12 + (12 if suffix == 'p' else 0)
     if not (0 <= hour < 24 and 0 <= minute < 60):
-        raise ValueError(text)
+        raise ValueError(f'Heure pas comprise : « {text.strip()} ». Ex. : 14h30, 9 h, 2:30 pm')
     return f'{hour:02d}:{minute:02d}'
 
 

@@ -44,3 +44,16 @@ class AgendaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ParseTimeFormatsTests(unittest.TestCase):
+    def test_formats_courants(self):
+        from ios_ia.agenda import parse_time
+        for texte, attendu in (("14 h 30", "14:30"), ("2:30 pm", "14:30"), ("12 am", "00:00"),
+                               ("midi", "12:00"), ("9 h", "09:00")):
+            self.assertEqual(parse_time(texte), attendu)
+
+    def test_message_clair(self):
+        from ios_ia.agenda import parse_time
+        with self.assertRaisesRegex(ValueError, "pas comprise"):
+            parse_time("abc")

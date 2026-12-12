@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import liens
-from . import agenda, espace, gui_docks, instance, lanceur, pouvoirs
+from . import agenda, espace, gui_docks, instance, lanceur, menu_fluide, pouvoirs
 from .agent import Agent
 from .apparence import (
     BUILTIN_WALLPAPERS,
@@ -1569,16 +1569,30 @@ class IosIAGui:
         except (tk.TclError, AttributeError):
             pass
 
-    def plus_menu(self) -> None:
-        menu = self._menu()
-        menu.add_command(label="Ajouter des fichiers (images, vidéos, musique, documents)…",
-                         command=self.add_files)
-        menu.add_cascade(label="Mon espace", menu=self._espace_submenu(menu))
-        menu.add_cascade(label="Connexions", menu=self._connexions_submenu(menu))
+    def _menu_fluide(self, entrees) -> None:
+        """Ouvre un menu fluide (icônes + écriture lettre par lettre) près de la souris."""
+
+        if getattr(self, "_menu_ouvert", None) is not None:
+            self._menu_ouvert.fermer_tout()
+        menu = menu_fluide.MenuFluide(self.root, entrees, COLORS, FONT,
+                                      animer=self.prefs.get("animations", True))
+        self._menu_ouvert = menu
+        menu.ouvrir(self.root.winfo_pointerx(), self.root.winfo_pointery())
+
+    def _plus_entrees(self) -> list:
+        mf = menu_fluide
+        entrees = [
+            mf.commande("Ajouter des fichiers (images, vidéos, musique, documents)…", self.add_files, "fichiers"),
+            mf.cascade("Mon espace", self._espace_entrees, "espace"),
+            mf.cascade("Connexions", self._connexions_entrees, "connexions"),
+        ]
         if self.attached:
-            menu.add_separator()
-            menu.add_command(label="Retirer les fichiers joints", command=self._clear_attached)
-        self._popup(menu)
+            entrees += [mf.separateur(),
+                        mf.commande("Retirer les fichiers joints", self._clear_attached, "retirer")]
+        return entrees
+
+    def plus_menu(self) -> None:
+        self._menu_fluide(self._plus_entrees())
 
     def _clear_attached(self) -> None:
         self.attached = []
@@ -1616,29 +1630,31 @@ class IosIAGui:
             )
 
     def espace_menu(self) -> None:
-        self._popup(self._espace_submenu(None))
+        self._menu_fluide(self._espace_entrees())
 
-    def _espace_submenu(self, parent):
-        menu = tk.Menu(parent or self.root, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
-                       activebackground=COLORS["accent"], activeforeground="#160B02")
-        menu.add_command(label="＋ Ajouter des fichiers…", command=self.add_files)
+    def _espace_entrees(self) -> list:
+        mf = menu_fluide
+        entrees = [mf.commande("Ajouter des fichiers…", self.add_files, "plus")]
         items = espace.list_espace()
         if items:
-            menu.add_separator()
-        icons = {"image": "🖼", "vidéo": "🎬", "musique": "🎵", "document": "📄"}
+            entrees.append(mf.separateur())
         for item in items[:40]:
-            sub = tk.Menu(menu, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
-                          activebackground=COLORS["accent"], activeforeground="#160B02")
             name = item["name"]
-            sub.add_command(label="Ouvrir", command=lambda n=name: self.run_action(
-                "open_espace", {"name": n}, f"Ouvrir {n}"))
-            sub.add_command(label="Joindre à mon message", command=lambda i=item: self._attach(i))
+            sous = [
+                mf.commande("Ouvrir", lambda n=name: self.run_action(
+                    "open_espace", {"name": n}, f"Ouvrir {n}"), "ouvrir"),
+                mf.commande("Joindre à mon message", lambda i=item: self._attach(i), "joindre"),
+            ]
             if item["kind"] == "image":
-                sub.add_command(label="Mettre en fond d'écran", command=lambda n=name: self._espace_wallpaper(n))
-            sub.add_separator()
-            sub.add_command(label="Retirer de Mon espace", command=lambda n=name: self._espace_remove(n))
-            menu.add_cascade(label=f"{icons.get(item['kind'], '•')}  {name}", menu=sub)
-        return menu
+                sous.append(mf.commande("Mettre en fond d'écran",
+                                        lambda n=name: self._espace_wallpaper(n), "fond"))
+            sous += [mf.separateur(),
+                     mf.commande("Retirer de Mon espace", lambda n=name: self._espace_remove(n), "retirer")]
+            entrees.append(mf.cascade(name, sous, menu_fluide.ICONES_PAR_GENRE.get(item["kind"], "")))
+        return entrees
+
+    def _espace_submenu(self, parent):
+        return menu_fluide.vers_menu_tk(parent or self.root, self._espace_entrees(), COLORS)
 
     def _attach(self, item: dict) -> None:
         if all(existing["name"] != item["name"] for existing in self.attached):
@@ -1664,26 +1680,24 @@ class IosIAGui:
             self.append_message("system", f"{name} est retiré de Mon espace.")
 
     def connexions_menu(self) -> None:
-        self._popup(self._connexions_submenu(None))
+        self._menu_fluide(self._connexions_entrees())
+
+    def _connexions_entrees(self) -> list:
+        mf = menu_fluide
+        connexions = espace.list_connexions()
+        entrees = [mf.commande(c["nom"], lambda c=c: self.run_action(
+            "use_connexion", {"name": c["id"]}, f"Lancer {c['nom']}"), "eclair") for c in connexions]
+        if connexions:
+            entrees.append(mf.separateur())
+        entrees.append(mf.commande("Brancher une application…", self.add_connexion, "plus"))
+        if connexions:
+            entrees.append(mf.cascade("Débrancher", [
+                mf.commande(c["nom"], lambda c=c: self._remove_connexion(c), "debrancher")
+                for c in connexions], "debrancher"))
+        return entrees
 
     def _connexions_submenu(self, parent):
-        menu = tk.Menu(parent or self.root, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
-                       activebackground=COLORS["accent"], activeforeground="#160B02")
-        connexions = espace.list_connexions()
-        for connexion in connexions:
-            menu.add_command(label=f"⚡ {connexion['nom']}", command=lambda c=connexion: self.run_action(
-                "use_connexion", {"name": c["id"]}, f"Lancer {c['nom']}"))
-        if connexions:
-            menu.add_separator()
-        menu.add_command(label="＋ Brancher une application…", command=self.add_connexion)
-        if connexions:
-            remove = tk.Menu(menu, tearoff=0, bg=COLORS["surface"], fg=COLORS["text"],
-                             activebackground=COLORS["accent"], activeforeground="#160B02")
-            for connexion in connexions:
-                remove.add_command(label=connexion["nom"],
-                                   command=lambda c=connexion: self._remove_connexion(c))
-            menu.add_cascade(label="Débrancher", menu=remove)
-        return menu
+        return menu_fluide.vers_menu_tk(parent or self.root, self._connexions_entrees(), COLORS)
 
     def add_connexion(self) -> None:
         if filedialog is None or simpledialog is None:
@@ -1949,7 +1963,6 @@ class AgendaWindow:
         self.window = tk.Toplevel(app.root)
         self.window.title("Agenda — ios-ia")
         self.window.configure(bg=COLORS["surface"], padx=18, pady=14)
-        self.window.geometry("820x560")
         self.window.grid_columnconfigure(0, weight=0)
         self.window.grid_columnconfigure(1, weight=1)
         self.window.grid_rowconfigure(1, weight=1)
@@ -1969,27 +1982,31 @@ class AgendaWindow:
         right = tk.Frame(self.window, bg=COLORS["surface_alt"], padx=14, pady=12)
         right.grid(row=0, column=1, rowspan=2, sticky="nsew", padx=(18, 0))
         right.grid_columnconfigure(0, weight=1)
-        right.grid_rowconfigure(1, weight=1)
+        right.grid_rowconfigure(3, weight=1)
         self.day_title = tk.Label(right, text="", bg=COLORS["surface_alt"], fg=COLORS["text"],
                                   font=(FONT, 12, "bold"), anchor="w")
         self.day_title.grid(row=0, column=0, sticky="ew")
-        self.events = tk.Frame(right, bg=COLORS["surface_alt"])
-        self.events.grid(row=1, column=0, sticky="nsew", pady=8)
-
+        # Le formulaire est EN HAUT : il reste visible même si Windows agrandit le texte.
         form = tk.Frame(right, bg=COLORS["surface_alt"])
-        form.grid(row=2, column=0, sticky="ew")
-        tk.Label(form, text="Heure", bg=COLORS["surface_alt"], fg=COLORS["muted"], font=(FONT, 9)).grid(
+        form.grid(row=1, column=0, sticky="ew", pady=(8, 4))
+        self.events = tk.Frame(right, bg=COLORS["surface_alt"])
+        self.events.grid(row=3, column=0, sticky="nsew", pady=8)
+        tk.Label(form, text="Heure", bg=COLORS["surface_alt"], fg=COLORS["accent_light"], font=(FONT, 10, "bold")).grid(
             row=0, column=0, sticky="w")
-        tk.Label(form, text="Événement", bg=COLORS["surface_alt"], fg=COLORS["muted"], font=(FONT, 9)).grid(
+        tk.Label(form, text="Événement", bg=COLORS["surface_alt"], fg=COLORS["accent_light"], font=(FONT, 10, "bold")).grid(
             row=0, column=1, sticky="w", padx=(8, 0))
-        entry_style = dict(bg=COLORS["background"], fg=COLORS["accent_light"], relief="flat",
-                           insertbackground=COLORS["accent"], font=(FONT, 11))
+        # Cases bien visibles : fond plus clair, contour orange (plus vif quand on écrit dedans).
+        entry_style = dict(bg="#24201C", fg=COLORS["text"], relief="flat",
+                           insertbackground=COLORS["accent"], insertwidth=2, font=(FONT, 12),
+                           highlightthickness=2, highlightbackground="#7A4210",
+                           highlightcolor=COLORS["accent"])
         self.hour = tk.Entry(form, width=7, **entry_style)
         self.hour.grid(row=1, column=0, ipady=4)
         self.name = tk.Entry(form, **entry_style)
         self.name.grid(row=1, column=1, sticky="ew", padx=(8, 0), ipady=4)
         form.grid_columnconfigure(1, weight=1)
         self.name.bind("<Return>", lambda e: self.add())
+        self.hour.bind("<Return>", lambda e: self.name.focus_set())
         reminders = tk.Frame(form, bg=COLORS["surface_alt"])
         reminders.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
         tk.Label(reminders, text="Rappel :", bg=COLORS["surface_alt"], fg=COLORS["muted"],
@@ -2005,10 +2022,30 @@ class AgendaWindow:
                     fg="#160B02", hover_fill=COLORS["accent_light"], hover_fg="#160B02",
                     font=(FONT, 10, "bold"), padx=16, pady=7, radius=14).grid(
             row=3, column=1, sticky="e", pady=(8, 0))
+        self.message = tk.Label(form, text="Heure vide = toute la journée. Ex. : 14h30, 9 h, 2:30 pm",
+                                bg=COLORS["surface_alt"], fg=COLORS["muted"], font=(FONT, 9),
+                                anchor="w", justify="left", wraplength=300)
+        self.message.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        tk.Frame(right, bg=COLORS["border"], height=1).grid(row=2, column=0, sticky="ew", pady=(8, 0))
         tk.Label(right, text="Même agenda que LexOS Gamer · clic sur un statut pour le changer",
                  bg=COLORS["surface_alt"], fg=COLORS["muted"], font=(FONT, 8), wraplength=280, justify="left").grid(
-            row=3, column=0, sticky="w", pady=(8, 0))
+            row=4, column=0, sticky="w", pady=(8, 0))
         self.refresh()
+        # Taille selon le contenu (et l'agrandissement de Windows), jamais coupée.
+        self.window.update_idletasks()
+        width = max(820, self.window.winfo_reqwidth())
+        height = min(max(560, self.window.winfo_reqheight()), self.window.winfo_screenheight() - 80)
+        self.window.minsize(width, min(height, self.window.winfo_reqheight()))
+        self.window.geometry(f"{width}x{height}+{max(0, (self.window.winfo_screenwidth() - width) // 2)}+40")
+        # Devant la fenêtre ios-ia (même en mode bureau), curseur dans « Événement ».
+        self.window.lift()
+        try:
+            self.window.attributes("-topmost", True)
+            self.window.after(400, lambda: self.window.attributes("-topmost", False))
+        except tk.TclError:
+            pass
+        self.window.focus_force()
+        self.name.focus_set()
 
     def move(self, delta: int) -> None:
         self.year, self.month = agenda.mois_voisin(self.year, self.month, delta)
@@ -2073,11 +2110,13 @@ class AgendaWindow:
         try:
             agenda.add(self.selected, self.hour.get(), self.name.get(), reminders)
         except ValueError as exc:
-            self.day_title.configure(text=f"⚠ {exc}")
+            self.message.configure(text=f"⚠ {exc}", fg=COLORS["danger"])
             return
         self.hour.delete(0, "end")
         self.name.delete(0, "end")
+        self.message.configure(text="✔ Ajouté à l'agenda.", fg=COLORS["accent_light"])
         self.refresh()
+        self.name.focus_set()
 
     def cycle(self, item: dict) -> None:
         agenda.cycle_done(item["id"])
